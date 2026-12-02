@@ -1,0 +1,21 @@
+{
+  "verifiedAt": "2026-12-02T13:49:41.423Z",
+  "environment": "development",
+  "migration": "drizzle/dev/0077_eager_slyde.sql",
+  "sourceEnvironment": "local",
+  "versionId": "a70ad93b-3668-4803-908f-a7087323e9c9",
+  "version": "2026-12-02.3",
+  "title": "水滴平台服務條款與會員積點回饋協議",
+  "documentUrl": "https://pub-70f69db2f09b476b96752f015a64b347.r2.dev/consent/local-development/published/a70ad93b-3668-4803-908f-a7087323e9c9/aeaa7d26452c345c324406f5016250331c40bc18f699557650f2d8af0f04a59a.html",
+  "documentSha256": "aeaa7d26452c345c324406f5016250331c40bc18f699557650f2d8af0f04a59a",
+  "byteSize": 17111,
+  "enforcementEnabled": true,
+  "policyRevision": 2,
+  "appUserCount": 112,
+  "acceptedCurrentVersionCount": 0,
+  "requiresConsentCount": 112,
+  "acceptancesCreatedOrDeleted": 0,
+  "legacyTimestampRetained": true,
+  "changed": true,
+  "backendDeploymentRequired": true
+}

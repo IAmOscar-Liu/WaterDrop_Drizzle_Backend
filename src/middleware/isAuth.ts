@@ -1,3 +1,4 @@
+import { checkAppConsent } from "./userConsent";
 import { usesApiErrorContract } from "../lib/requestContext";
 import { NextFunction, Response } from "express";
 import jwt from "jsonwebtoken";
@@ -61,6 +62,7 @@ async function authenticate(
       with: { group: { with: { parent: true } } },
     });
     if (account || decodedPayload.tokenUse === "admin_access" || req.originalUrl.startsWith("/api/admin/")) {
+      req.authIdentity = "account";
       if (!process.env.JWT_SECRET) throw new CustomError("Admin token verification is not configured", 503);
       if (!account || account.status !== "active" || account.deletedAt) throw new CustomError("Account is inactive or no longer available", 403);
       requireActiveEmployeeParent(account, account.group?.parent);
@@ -74,6 +76,9 @@ async function authenticate(
         requireCompletedSeller(account);
         if (account.group?.parent) requireCompletedSeller(account.group.parent);
       }
+    } else {
+      req.authIdentity = "app";
+      await checkAppConsent(req);
     }
 
     next();

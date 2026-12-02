@@ -631,6 +631,35 @@ router.post(
 
 /**
  * @swagger
+ * /api/admin/account/admin-login:
+ *   post:
+ *     tags: [Account]
+ *     summary: Log in to the platform-admin client
+ *     description: Validates credentials and requires role admin before creating any session or setting cookies. Seller and employee credentials return 403 ADMIN_ROLE_REQUIRED. Existing /login remains available to seller/employee clients. Active, non-deleted account required. Response and refresh/logout flows match /login.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [email, password]
+ *             properties:
+ *               email: { type: string, format: email }
+ *               password: { type: string, format: password }
+ *     responses:
+ *       '200':
+ *         description: Admin user and access token; opaque refresh token set in HTTP-only cookie.
+ *         content:
+ *           application/json:
+ *             schema: { $ref: '#/components/schemas/LoginSuccessResponse' }
+ *       '400': { description: Invalid request fields. }
+ *       '403': { description: Active platform admin required; sellers and employees are denied without a new session. }
+ *       '404': { description: Invalid credentials. }
+ */
+router.post("/admin-login", validateZod({ body: adminValidation.account.loginBody }), AccountController.adminLogin);
+
+/**
+ * @swagger
  * /api/admin/account/login:
  *   post:
  *     tags: [Account]

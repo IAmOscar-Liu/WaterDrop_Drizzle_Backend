@@ -41,7 +41,9 @@ export const chatroomValidation = {
   sendMessageBody: z
     .object({
       senderType: userMessageSender,
-      content: z.string().optional(),
+      content: z.string().nullable().optional(),
+      replyToMessageId: uuid.nullable().optional(),
+      replyTo: z.never().optional(),
       attachments: z.array(attachment).optional().nullable(),
       metadata: jsonObject.optional().nullable(),
     })

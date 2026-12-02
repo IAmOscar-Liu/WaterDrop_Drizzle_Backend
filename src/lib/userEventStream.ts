@@ -6,6 +6,7 @@ type DurableEvent = { sequence: number; eventType: string; payload: unknown };
 
 // A factory gives each feature its own counters, lifecycle and cursor namespace.
 export function createUserEventStream<E extends DurableEvent>(options: {
+  authorizeUser?: (userId: string) => Promise<void>;
   name: string;
   limitCode: string;
   openFeed: (userId: string, checkpoint?: string) => Promise<{ sequence: number; cursor: string }>;
@@ -18,6 +19,10 @@ export function createUserEventStream<E extends DurableEvent>(options: {
   const MAX_BUFFER_BYTES = 1024 * 1024;
 
   return async function startUserEventStream(res: Response, userId: string, tokenExpiresAt?: number, checkpoint?: string, authorize?: () => Promise<void>) {
+    const checkAuthorization = async () => {
+      await options.authorizeUser?.(userId);
+      await authorize?.();
+    };
     let registered = false;
     let closed = false;
     let pollTimer: NodeJS.Timeout | undefined;
@@ -78,7 +83,7 @@ export function createUserEventStream<E extends DurableEvent>(options: {
       registered = true;
       totalConnections++;
       connections.set(userId, (connections.get(userId) ?? 0) + 1);
-      await authorize?.();
+      await checkAuthorization();
       const boundary = await options.openFeed(userId, checkpoint);
       if (closed) return;
       if (tokenExpiresAt * 1000 <= Date.now()) throw new CustomError("Access token expired", 401);
@@ -101,11 +106,11 @@ export function createUserEventStream<E extends DurableEvent>(options: {
       const poll = async () => {
         if (closed) return;
         try {
-          await authorize?.();
+          await checkAuthorization();
           const events = await options.readFeed(userId, sequence);
           if (closed) return;
           for (const event of events) {
-            await authorize?.();
+            await checkAuthorization();
             if (event.eventType === "stream.reset") { reset("resync_required"); return; }
             if (event.sequence !== sequence + 1) { reset("resync_required"); return; }
             if (!await options.canDeliver(event)) { reset("resync_required"); return; }
@@ -115,7 +120,7 @@ export function createUserEventStream<E extends DurableEvent>(options: {
           }
           pollTimer = setTimeout(poll, events.length === 20 ? 0 : 1000);
         } catch (error) {
-          reset(error instanceof CustomError && error.statusCode === 401 ? "auth_expired" : "resync_required");
+          reset(error instanceof CustomError && error.code === "CONSENT_REQUIRED" ? "consent_required" : error instanceof CustomError && error.statusCode === 401 ? "auth_expired" : "resync_required");
         }
       };
       void poll();

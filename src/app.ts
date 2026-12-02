@@ -24,11 +24,19 @@ import RefundRouter from "./routers/refund";
 import SystemRouter from "./routers/system";
 import TreasureBoxRouter from "./routers/treasureBox";
 
+import UserConsentRouter from "./routers/userConsent";
+
 const app = express();
 app.use(requestContextMiddleware);
 
 const corsOptions = {
-  origin: ["https://waterdropping.com", "https://dev.waterdropping.com", "https://stg.waterdropping.com"],
+  origin: [
+    "https://waterdropping.com",
+    "https://dev.waterdropping.com",
+    "https://stg.waterdropping.com",
+    "https://dev-admin.waterdropping.com",
+    "https://stg-admin.waterdropping.com",
+  ],
   credentials: true,
 };
 const apiCors = cors({ ...corsOptions, exposedHeaders: ["X-Request-ID", "Retry-After"] });
@@ -48,6 +56,7 @@ app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 app.use(morgan(process.env.NODE_ENV === "test" ? "tiny" : "dev", { skip: req => isApiRequest(req) }));
 app.use("/api/admin", AdminRouter);
 app.use("/api/auth", AuthRouter);
+app.use("/api/user-consent", UserConsentRouter);
 app.use("/api/app", AppBadgeRouter);
 app.use("/api/treasureBox", TreasureBoxRouter);
 app.use("/api/advertisement", AdvertisementRouter);

@@ -2,8 +2,12 @@
 
 ## API and frontend integration
 
+- [Chatroom replies: seller/admin FE contract](api/FE-confirmation/CHATROOM_REPLY_API_CHANGES.md)
+
 - [FE confirmation package](api/FE-confirmation/README.md)
 - [Backend API specification](api/API_SPEC.md)
+- [Admin user consent management](api/FE-confirmation/ADMIN_USER_CONSENT_API_CHANGES.md)
+- [Flutter versioned user consent](api/FLUTTER_USER_CONSENT_API_CHANGES.md)
 - [Seller company info and account access changes](api/SELLER_COMPANY_INFO_API_CHANGES.md)
 - [Product variants API changes](api/PRODUCT_VARIANTS_API_CHANGES.md)
 - [Product variants frontend changes](api/PRODUCT_VARIANTS_FRONTEND_API_CHANGES.md)
@@ -11,6 +15,9 @@
 
 ## Plans
 
+- [Chatroom message replies](plans/CHATROOM_REPLY_PLAN.md)
+
+- [Versioned user consent management](plans/USER_CONSENT_MANAGEMENT_PLAN.md)
 - [Seller earnings discussion and fee decisions (2026-11-13)](plans/SELLER_EARNINGS_DECISIONS.md)
 - [Coin ledger and seller return](plans/COIN_LEDGER_SELLER_RETURN_PLAN.md)
 - [DB repository tidy](plans/DB_REPOSITORY_TIDY_PLAN.md)
@@ -29,6 +36,15 @@
 
 ## Operations
 
+- [Development consent rollout and enforcement verification](operations/USER_CONSENT_DEVELOPMENT_ROLLOUT.md)
+
+- [VM environment domains, ports, and admin FE routing](operations/VM_ENVIRONMENTS.md)
+
+- [Legacy consent timestamp removal: local migration and verification](operations/USER_CONSENT_TIMESTAMP_REMOVAL_2026-12-02.json)
+
+- [Script-free consent upload and local publication receipt](operations/USER_CONSENT_TEXT_CSS_UPLOAD_2026-12-02.json)
+
+- [Initial consent R2 upload and local migration receipt](operations/USER_CONSENT_INITIAL_UPLOAD_2026-12-02.json)
 - [Manual app-user coin credits](operations/MANUAL_COIN_CREDIT.md)
 - [Account-wallet rollout](operations/ACCOUNT_WALLET_ROLLOUT.md)
 - [Admin Section 1 rollout](operations/ADMIN_SECTION_1_ROLLOUT.md)

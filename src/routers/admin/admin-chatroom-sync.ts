@@ -9,6 +9,7 @@ const validation = adminValidation.chatroomSync;
 // Route-local auth keeps all legacy middleware and handlers untouched.
 router.get("/events", isAuth, validateZod({ query: validation.eventsQuery }), controller.events);
 router.get("/sync/list", isAuth, validateZod({ query: validation.listQuery }), controller.list);
+router.get("/sync/history/:chatRoomId/around/:messageId", isAuth, validateZod({ params: validation.aroundParams, query: validation.aroundQuery }), controller.around);
 router.get("/sync/history/:chatRoomId", isAuth, validateZod({ params: validation.roomParams, query: validation.historyQuery }), controller.history);
 router.post("/sync/message/:chatRoomId", isAuth, validateZod({ params: validation.roomParams, body: validation.sendBody }), controller.send);
 router.put("/sync/message/:chatRoomId/read", isAuth, validateZod({ params: validation.roomParams, body: validation.readBody }), controller.read);
@@ -18,6 +19,16 @@ export default router;
  * @swagger
  * components:
  *   schemas:
+ *     ChatReplyQuote:
+ *       type: object
+ *       nullable: true
+ *       properties:
+ *         id: { type: string, format: uuid }
+ *         senderType: { type: string, enum: [user, seller, admin], nullable: true }
+ *         contentPreview: { type: string, maxLength: 200, description: At most 200 Unicode code points; preserves newlines. }
+ *         attachmentCount: { type: integer, minimum: 0 }
+ *         attachmentKind: { type: string, enum: [image, video, file], nullable: true }
+ *         available: { type: boolean }
  *     AdminSyncChatMessage:
  *       allOf:
  *         - $ref: "#/components/schemas/ChatMessage"
@@ -105,15 +116,15 @@ export default router;
  *         page:
  *           type: integer
  *           minimum: 0
- *           description: Omitted on before-cursor pages.
+ *           description: Omitted on before/after cursor pages.
  *         total:
  *           type: integer
  *           minimum: 0
- *           description: Omitted on before-cursor pages.
+ *           description: Omitted on before/after cursor pages.
  *         totalPages:
  *           type: integer
  *           minimum: 0
- *           description: Omitted on before-cursor pages.
+ *           description: Omitted on before/after cursor pages.
  *         limit:
  *           type: integer
  *           minimum: 0
@@ -122,6 +133,10 @@ export default router;
  *         nextCursor:
  *           type: string
  *           nullable: true
+ *         olderCursor: { type: string, nullable: true, description: Use as before to load the preceding older page. }
+ *         newerCursor: { type: string, nullable: true, description: Use as after to load the immediately following newer page. }
+ *         hasMoreOlder: { type: boolean }
+ *         hasMoreNewer: { type: boolean }
  *     AdminSyncChatSend:
  *       type: object
  *       properties:
@@ -133,10 +148,16 @@ export default router;
  *           description: Optional; if supplied must match authenticated role (employees act as seller).
  *         content:
  *           type: string
+ *           nullable: true
+ *         replyToMessageId:
+ *           type: string
+ *           format: uuid
+ *           nullable: true
+ *           description: Saved original message in the same room. Null/omitted sends an ordinary message. replyTo summaries are server-generated, never accepted in requests. New text or an attachment is still required.
  *         clientMessageId:
  *           type: string
  *           format: uuid
- *           description: Reuse for retry of same content and attachments; persistent room/account-scoped deduplication.
+ *           description: Reuse for retries of the same content, attachments and reply target. A changed target returns 409 CLIENT_MESSAGE_ID_CONFLICT.
  *         attachments:
  *           type: array
  *           items:
@@ -363,7 +384,7 @@ export default router;
  *     summary: Versioned admin chat history with keyset pagination
  *     description: >-
  *       Newest first by (createdAt, id). before cannot combine with page/startAt/endAt. Date-filtered offset pages return
- *       null nextCursor. Room authorization is checked for every request.
+ *       null nextCursor. before/after cannot coexist or be combined with page/date filters. after fetches the immediately newer window and still returns newest-first. olderCursor/newerCursor continue navigation in either direction. Room authorization is checked for every request.
  *     parameters:
  *       - name: chatRoomId
  *         in: path
@@ -397,6 +418,11 @@ export default router;
  *         schema:
  *           type: string
  *           maxLength: 2048
+ *       - name: after
+ *         in: query
+ *         required: false
+ *         description: Signed room-bound boundary for immediately newer messages. Mutually exclusive with before, page, startAt and endAt. Responses remain newest-first.
+ *         schema: { type: string, maxLength: 2048 }
  *       - name: startAt
  *         in: query
  *         required: false
@@ -554,4 +580,41 @@ export default router;
  *         description: Replay or snapshot expired; bootstrap again.
  *       "429":
  *         description: "Stream or snapshot limit; stream returns Retry-After: 15."
+ */
+
+/**
+ * @swagger
+ * /api/admin/chatroom/sync/history/{chatRoomId}/around/{messageId}:
+ *   get:
+ *     tags: [Chatroom]
+ *     summary: Load a bounded history window around a quoted original message
+ *     description: Requires access to the active room and an original belonging to it. Returns at most limit messages, newest-first, including the original. Older/newer cursors exclude their boundary message and retain PostgreSQL microsecond ordering. Does not mark messages as read. Unknown or cross-room targets return 404 CHAT_REPLY_TARGET_UNAVAILABLE. App routes are separate.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - { name: chatRoomId, in: path, required: true, schema: { type: string, format: uuid } }
+ *       - { name: messageId, in: path, required: true, schema: { type: string, format: uuid } }
+ *       - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+ *     responses:
+ *       '200':
+ *         description: Bounded original-message context, without loading intervening history pages.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     targetMessageId: { type: string, format: uuid }
+ *                     limit: { type: integer }
+ *                     messages: { type: array, items: { $ref: '#/components/schemas/AdminSyncChatMessage' } }
+ *                     olderCursor: { type: string, nullable: true }
+ *                     newerCursor: { type: string, nullable: true }
+ *                     hasMoreOlder: { type: boolean }
+ *                     hasMoreNewer: { type: boolean }
+ *       '400': { description: Invalid identifiers or limit. }
+ *       '401': { description: Authentication required. }
+ *       '403': { description: Account role or onboarding requirements not satisfied. }
+ *       '404': { description: Room or original message unavailable. }
  */

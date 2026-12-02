@@ -1,0 +1,16 @@
+{
+  "environment": "local",
+  "bucket": "waterdrop-storage-dev",
+  "source": "src/assets/html/local-development/user-consent.html",
+  "releaseLabelTime": "2026-12-02T17:22:00+08:00",
+  "actualPublishedAt": "2026-12-02T09:24:22.059Z",
+  "versionId": "9074e4c7-65c3-4615-922c-714836b325f1",
+  "version": "2026-12-02.1722",
+  "documentSha256": "aeaa7d26452c345c324406f5016250331c40bc18f699557650f2d8af0f04a59a",
+  "documentUrl": "https://pub-70f69db2f09b476b96752f015a64b347.r2.dev/consent/local-development/published/9074e4c7-65c3-4615-922c-714836b325f1/aeaa7d26452c345c324406f5016250331c40bc18f699557650f2d8af0f04a59a.html",
+  "policyRevision": 5,
+  "enforcementEnabled": true,
+  "appUserCount": 16,
+  "acceptedNewVersionCount": 0,
+  "requiresNewAcceptance": true
+}

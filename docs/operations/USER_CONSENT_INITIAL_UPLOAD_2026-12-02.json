@@ -1,0 +1,48 @@
+{
+  "date": "2026-12-02",
+  "localMigration": "drizzle/local/0127_big_owl.sql",
+  "remoteDatabaseChanges": false,
+  "publicDeliveryVerification": "HTTP 200; text/html; UTF-8; SHA-256 matched original HTML in both buckets",
+  "uploads": [
+    {
+      "environment": "local",
+      "bucket": "waterdrop-storage-dev",
+      "source": "src/assets/html/local-development/user-consent.html",
+      "versionId": "f39c9706-b068-53b4-a11f-e57cb8cafe07",
+      "version": "2026-12-02.676e689570cf",
+      "objectKey": "consent/local-development/published/f39c9706-b068-53b4-a11f-e57cb8cafe07/676e689570cf9b069e973a2cebb62e39a6e35ab5bdcedb28e98cee55c0c68b0f.html",
+      "documentUrl": "https://pub-70f69db2f09b476b96752f015a64b347.r2.dev/consent/local-development/published/f39c9706-b068-53b4-a11f-e57cb8cafe07/676e689570cf9b069e973a2cebb62e39a6e35ab5bdcedb28e98cee55c0c68b0f.html",
+      "documentSha256": "676e689570cf9b069e973a2cebb62e39a6e35ab5bdcedb28e98cee55c0c68b0f",
+      "byteSize": 17800,
+      "registeredLocally": true,
+      "enforcementEnabled": false,
+      "policyRevision": 1
+    },
+    {
+      "environment": "stg",
+      "bucket": "waterdrop-storage-stg",
+      "source": "src/assets/html/user-consent.html",
+      "versionId": "95d68500-f6d2-5660-a65f-70f611e92917",
+      "version": "2026-12-02.7ee1470a8afc",
+      "objectKey": "consent/stg/published/95d68500-f6d2-5660-a65f-70f611e92917/7ee1470a8afce460f2608a1342583a0e3fc8c80fcbb56bb241f778c02c1fe063.html",
+      "documentUrl": "https://pub-3bbc7e31d18640b6a469084beec4b1d0.r2.dev/consent/stg/published/95d68500-f6d2-5660-a65f-70f611e92917/7ee1470a8afce460f2608a1342583a0e3fc8c80fcbb56bb241f778c02c1fe063.html",
+      "documentSha256": "7ee1470a8afce460f2608a1342583a0e3fc8c80fcbb56bb241f778c02c1fe063",
+      "byteSize": 16998,
+      "registeredLocally": false,
+      "databaseAccess": "none"
+    }
+  ],
+  "localApiSmokeCheck": {
+    "currentVersionVerified": true,
+    "legacyDocumentRedirect": 302,
+    "enforcementEnabled": false
+  },
+  "validation": [
+    "npm run build",
+    "npm run test:user-consent",
+    "npm run test:account-onboarding",
+    "npm run test:notification-sse (includes legacy/chat regressions)",
+    "npm run test:api",
+    "git diff --check"
+  ]
+}

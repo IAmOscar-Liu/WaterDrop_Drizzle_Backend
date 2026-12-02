@@ -26,11 +26,14 @@ class AuthController {
   }
 
   async login(req: Request, res: Response): Promise<any> {
+    res.setHeader("Cache-Control", "no-store");
     const result = await authService.login(req.body);
     if (result.success) {
+      // Consent is current response metadata, never a cached authorization claim.
+      const { consent: _, ...tokenUser } = result.data.user;
       sendJsonResponse(res, {
         ...result,
-        data: { ...result.data, token: generateToken(result.data.user) },
+        data: { ...result.data, token: generateToken(tokenUser) },
       });
     } else {
       sendJsonResponse(res, result);
@@ -38,6 +41,7 @@ class AuthController {
   }
 
   async profile(req: RequestWithId, res: Response): Promise<any> {
+    res.setHeader("Cache-Control", "no-store");
     const result = await authService.profile(req.userId ?? "");
     sendJsonResponse(res, result);
   }
@@ -79,10 +83,6 @@ class AuthController {
     sendJsonResponse(res, result);
   }
 
-  async updateTermsAcceptedAt(req: RequestWithId, res: Response): Promise<any> {
-    const result = await authService.updateTermsAcceptedAt(req.userId ?? "");
-    sendJsonResponse(res, result);
-  }
 }
 
 export default new AuthController();

@@ -13,7 +13,10 @@ import { systemValidation } from "./system";
 import { dashboardValidation } from "./dashboard";
 import { sidebarNotificationValidation } from "./sidebarNotification";
 
+import { userConsentValidation } from "./userConsent";
+
 export const adminValidation = {
+  userConsent: userConsentValidation,
   sellerEarnings: sellerEarningsValidation,
   account: accountValidation,
   accountWallet: accountWalletValidation,

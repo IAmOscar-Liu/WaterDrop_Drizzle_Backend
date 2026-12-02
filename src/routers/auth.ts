@@ -4,6 +4,7 @@ import isAuth from "../middleware/isAuth";
 import validateZod from "../middleware/validateZod";
 import { clearDeviceTokenBody } from "../middleware/auth";
 
+
 const router = Router();
 
 router.post("/login", AuthController.login);
@@ -93,6 +94,5 @@ router.get("/referral/:referralCode", AuthController.validateReferralCode);
  *         description: User or referral code not found.
  */
 router.post("/join-group", isAuth, AuthController.joinGroup);
-router.post("/terms-accepted-at", isAuth, AuthController.updateTermsAcceptedAt);
 
 export default router;

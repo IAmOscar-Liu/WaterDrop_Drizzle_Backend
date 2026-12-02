@@ -23,7 +23,7 @@ async function run() {
     return { status: response.status, body: response.headers.get("content-type")?.includes("json") ? await response.json() as any : undefined };
   }
   function keys(value: object, expected: string[]) { assert.deepEqual(Object.keys(value).sort(), expected.sort()); }
-  const messageKeys = ["id", "chatRoomId", "senderType", "content", "isRead", "createdAt", "updatedAt"];
+  const messageKeys = ["id", "chatRoomId", "senderType", "content", "replyToMessageId", "replyTo", "isRead", "createdAt", "updatedAt"];
   const roomKeys = ["id", "userId", "accountId", "productId", "productVariantId", "orderId", "status", "createdAt", "updatedAt"];
   const pageKeys = ["total", "page", "limit", "totalPages"];
   try {

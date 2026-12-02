@@ -17,6 +17,16 @@ const common: Record<number, { code: string; message: string }> = {
 };
 
 const publicMessages: Record<string, string> = {
+  CHAT_REPLY_TARGET_UNAVAILABLE: "The original message is unavailable.",
+  ADMIN_ROLE_REQUIRED: "Only platform administrators may sign in here",
+  CONSENT_REQUIRED: "Please accept the current user agreement to continue",
+  CONSENT_VERSION_CHANGED: "The user agreement changed; read and accept the current version",
+  CONSENT_POLICY_CHANGED: "The consent policy changed; refresh before retrying",
+  CONSENT_UNAVAILABLE: "The user agreement is temporarily unavailable; please retry",
+  CONSENT_VERSION_PUBLISHED: "Published documents cannot be reactivated; create a new version",
+  CONSENT_VERSION_EXISTS: "This consent version already exists",
+  CONSENT_OBJECT_CONFLICT: "The document object already exists with different content",
+  APP_USER_REQUIRED: "An App user account is required",
   REFUNDS_DISABLED: "REFUNDS_DISABLED",
   ORDER_NOT_PAID: "ORDER_NOT_PAID",
   NOT_RECEIVED: "NOT_RECEIVED",

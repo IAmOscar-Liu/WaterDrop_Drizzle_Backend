@@ -8,14 +8,19 @@ class AdminChatroomSyncController {
     await adminChatroomSyncService.events(res, req.userId ?? "", req.tokenExpiresAt, req.get("Last-Event-ID"), req.credentialVersion, req.sessionId);
   }
 
+  async around(req: RequestWithId, res: Response) {
+    sendJsonResponse(res, await adminChatroomSyncService.around({ actor: { kind: "account", id: req.userId ?? "" }, chatRoomId: String(req.params.chatRoomId), messageId: String(req.params.messageId), limit: Number(req.query.limit) }));
+  }
+
   async history(req: RequestWithId, res: Response) {
-    const { page, limit, before, startAt, endAt } = req.query;
+    const { page, limit, before, after, startAt, endAt } = req.query;
     sendJsonResponse(res, await adminChatroomSyncService.history({
       actor: { kind: "account", id: req.userId ?? "" },
       chatRoomId: String(req.params.chatRoomId),
       page: page ? Number(page) : undefined,
       limit: limit ? Number(limit) : undefined,
       before: before ? String(before) : undefined,
+      after: after ? String(after) : undefined,
       startAt: startAt ? new Date(String(startAt)) : undefined,
       endAt: endAt ? new Date(String(endAt)) : undefined,
     }));
@@ -36,11 +41,11 @@ class AdminChatroomSyncController {
   }
 
   async send(req: RequestWithId, res: Response) {
-    const { senderType, content, attachments, clientMessageId } = req.body;
+    const { senderType, content, attachments, clientMessageId, replyToMessageId } = req.body;
     sendJsonResponse(res, await adminChatroomSyncService.send({
       actor: { kind: "account", id: req.userId ?? "" },
       chatRoomId: String(req.params.chatRoomId),
-      senderType, content, attachments, clientMessageId,
+      senderType, content, attachments, clientMessageId, replyToMessageId,
     }));
   }
 

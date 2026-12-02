@@ -36,7 +36,9 @@ export const chatroomSyncValidation = {
   chatRoomIdParams: z.object({
     chatRoomId: uuid,
   }),
-  historyQuery: paginationQuery.merge(dateRangeQuery).extend({ before: z.string().min(1).max(2048).optional() }),
+  aroundParams: z.object({ chatRoomId: uuid, messageId: uuid }),
+  aroundQuery: z.object({ limit: z.coerce.number().int().min(1).max(50).default(20) }).strict(),
+  historyQuery: z.object({ page: z.coerce.number().int().min(1).optional(), limit: z.coerce.number().int().min(1).optional(), before: z.string().min(1).max(2048).optional(), after: z.string().min(1).max(2048).optional() }).merge(dateRangeQuery),
   listQuery: paginationQuery.extend({
     snapshot: z.enum(["true", "false"]).optional(),
     listSnapshot: z.string().min(1).max(2048).optional(),
@@ -44,7 +46,9 @@ export const chatroomSyncValidation = {
   sendMessageBody: z
     .object({
       senderType: userMessageSender,
-      content: z.string().optional(),
+      content: z.string().nullable().optional(),
+      replyToMessageId: uuid.nullable().optional(),
+      replyTo: z.never().optional(),
       clientMessageId: uuid.optional(),
       attachments: z.array(attachment).optional().nullable(),
       metadata: jsonObject.optional().nullable(),

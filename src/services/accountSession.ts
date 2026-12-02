@@ -17,8 +17,8 @@ function response(data: Awaited<ReturnType<typeof createAccountSession>>) {
   } };
 }
 export default {
-  async start(accountId: string, credentialVersion: number) {
-    try { requireSigningConfiguration(); return response(await createAccountSession(accountId, credentialVersion)); }
+  async start(accountId: string, credentialVersion: number, adminOnly = false) {
+    try { requireSigningConfiguration(); return response(await createAccountSession(accountId, credentialVersion, adminOnly)); }
     catch (error) { return sessionError(error); }
   },
   async refresh(raw?: string) {

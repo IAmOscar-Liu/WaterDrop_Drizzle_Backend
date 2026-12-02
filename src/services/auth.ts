@@ -1,3 +1,4 @@
+import { getConsentStatus } from "../repository/userConsent";
 import * as schema from "../db/schema";
 import { handleServiceError } from "../lib/error";
 import {
@@ -10,13 +11,14 @@ import {
   updateUserTimezone,
   upsertDeviceToken,
   validateReferralCode,
-  updateUserTermsAcceptedAt,
   clearDeviceToken,
 } from "../repository/user";
 import { ServiceResponse } from "../type/general";
 
+type UserWithConsent = schema.User & { consent: Awaited<ReturnType<typeof getConsentStatus>> };
+
 type AuthLoginResponse = {
-  user: schema.User;
+  user: UserWithConsent;
   isNewUser: boolean;
 };
 
@@ -66,7 +68,7 @@ class AuthService {
         }
         return {
           success: true,
-          data: { user: user!, isNewUser: false },
+          data: { user: { ...user!, consent: await getConsentStatus(user!.id) }, isNewUser: false },
         };
       }
       await createUser({ name, email, oauthProvider, oauthId, timezone });
@@ -74,7 +76,7 @@ class AuthService {
       if (user)
         return {
           success: true,
-          data: { user: user!, isNewUser: true },
+          data: { user: { ...user!, consent: await getConsentStatus(user!.id) }, isNewUser: true },
         };
       return { success: false, message: "Failed to create user" };
     } catch (error) {
@@ -83,11 +85,11 @@ class AuthService {
     }
   }
 
-  async profile(id: string): Promise<ServiceResponse<schema.User>> {
+  async profile(id: string): Promise<ServiceResponse<UserWithConsent>> {
     try {
       const user = await getUserById(id);
       if (user) {
-        return { success: true, data: user };
+        return { success: true, data: { ...user, consent: await getConsentStatus(user.id) } };
       } else {
         return { success: false, statusCode: 404, message: "User not found" };
       }
@@ -157,18 +159,6 @@ class AuthService {
     }
   }
 
-  async updateTermsAcceptedAt(
-    userId: string,
-  ): Promise<
-    ServiceResponse<Awaited<ReturnType<typeof updateUserTermsAcceptedAt>>>
-  > {
-    try {
-      const result = await updateUserTermsAcceptedAt(userId);
-      return { success: true, data: result };
-    } catch (error) {
-      return handleServiceError(error);
-    }
-  }
 }
 
 export default new AuthService();
