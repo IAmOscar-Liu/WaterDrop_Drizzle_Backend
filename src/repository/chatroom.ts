@@ -1,3 +1,4 @@
+import { attachReplyQuotes } from "./chatReplies";
 import { createHash } from "node:crypto";
 import { visibleChatOrder } from "../lib/chatOrder";
 import { findReusableProductChatroom } from "./orderChatroom";
@@ -344,7 +345,8 @@ type SendChatMessageInput = {
   clientMessageId?: string;
   chatRoomId: string;
   senderType: schema.ChatMessage["senderType"];
-  content?: string;
+  content?: string | null;
+  replyToMessageId?: string | null;
   attachments?: Omit<
     schema.NewChatMessageAttachment,
     "chatMessageId" | "id" | "createdAt" | "updatedAt"
@@ -378,15 +380,16 @@ export async function sendSystemChatMessage(input: SendChatMessageInput) {
 }
 
 async function writeChatMessage(
-  { chatRoomId, content, attachments, clientMessageId }: SendChatMessageInput,
+  { chatRoomId, content, attachments, clientMessageId, replyToMessageId }: SendChatMessageInput,
   access: ChatroomAccess,
   senderIdentity: string,
 ) {
   const senderType = access.senderType;
+  replyToMessageId = replyToMessageId?.toLowerCase() ?? null;
   const canonicalAttachments = (attachments ?? []).map((a) => ({
     url: a.url, name: a.name ?? null, mimeType: a.mimeType ?? null, size: a.size ?? null,
   }));
-  const requestFingerprint = createHash("sha256").update(JSON.stringify({ content: content ?? null, attachments: canonicalAttachments })).digest("hex");
+  const requestFingerprint = createHash("sha256").update(JSON.stringify({ content: content ?? null, attachments: canonicalAttachments, ...(replyToMessageId ? { replyToMessageId } : {}) })).digest("hex");
   return db.transaction(async (tx) => {
     if (!content && canonicalAttachments.length === 0) throw new CustomError("Content and attachments cannot both be null", 400);
     const userId = await lockRoomFeed(tx, chatRoomId);
@@ -400,15 +403,19 @@ async function writeChatMessage(
       });
       if (existing) {
         if (existing.requestFingerprint !== requestFingerprint) throw new CustomError("clientMessageId was already used for different content or attachments", 409, "CLIENT_MESSAGE_ID_CONFLICT");
-        return { message: canonicalChatMessage(existing), replayed: true };
+        return { message: canonicalChatMessage((await attachReplyQuotes(tx, [existing]))[0]), replayed: true };
       }
     }
-    const [message] = await tx.insert(schema.chatMessageTable).values({ chatRoomId, senderType, content, clientMessageId, senderIdentity, requestFingerprint }).returning();
+    if (replyToMessageId) {
+      const target = await tx.query.chatMessageTable.findFirst({ columns: { id: true }, where: and(eq(schema.chatMessageTable.id, replyToMessageId), eq(schema.chatMessageTable.chatRoomId, chatRoomId)) });
+      if (!target) throw new CustomError("Reply target unavailable", 404, "CHAT_REPLY_TARGET_UNAVAILABLE");
+    }
+    const [message] = await tx.insert(schema.chatMessageTable).values({ chatRoomId, senderType, content, replyToMessageId: replyToMessageId ?? null, clientMessageId, senderIdentity, requestFingerprint }).returning();
     if (canonicalAttachments.length) await tx.insert(schema.chatMessageAttachmentTable).values(canonicalAttachments.map((a) => ({ ...a, chatMessageId: message.id })));
     const changed = await tx.update(schema.chatMessageTable)
       .set({ isRead: true, version: sql`${schema.chatMessageTable.version} + 1`, updatedAt: new Date() })
       .where(and(eq(schema.chatMessageTable.chatRoomId, chatRoomId), unreadSenderCondition(senderType), eq(schema.chatMessageTable.isRead, false))).returning();
-    const canonical = canonicalChatMessage((await tx.query.chatMessageTable.findFirst({ where: eq(schema.chatMessageTable.id, message.id), with: { attachments: true } }))!);
+    const canonical = canonicalChatMessage((await attachReplyQuotes(tx, [(await tx.query.chatMessageTable.findFirst({ where: eq(schema.chatMessageTable.id, message.id), with: { attachments: true } }))!]))[0]);
     await appendChatEvent(tx, room, "message.created", { message: canonical });
     await publishChatRead(tx, room, senderType, changed);
     await publishChatRoom(tx, chatRoomId);
@@ -479,7 +486,7 @@ export async function getChatHistory({
     });
 
     return {
-      messages: messages.map(legacyChatMessage),
+      messages: (await attachReplyQuotes(tx, messages)).map(canonicalChatMessage).map(legacyChatMessage),
       total,
       page: pagination.page,
       limit: pagination.limit,
@@ -488,48 +495,222 @@ export async function getChatHistory({
   });
 }
 
-export async function getSyncChatHistory(input: GetChatHistoryParams & { before?: string }) {
+export async function getSyncChatHistory(input: GetChatHistoryParams & { before?: string; after?: string }) {
   if (input.actor.kind !== "user") throw new CustomError("Chat synchronization is app-only", 403);
   return getVersionedChatHistory(input);
 }
 
-export async function getAdminSyncChatHistory(input: GetChatHistoryParams & { before?: string }) {
+export async function getAdminSyncChatHistory(input: GetChatHistoryParams & { before?: string; after?: string }) {
   if (input.actor.kind !== "account") throw new CustomError("Admin chat synchronization requires an account", 403);
   return getVersionedChatHistory(input);
 }
 
-async function getVersionedChatHistory({ actor, chatRoomId, page, limit = 20, startAt, endAt, before }: GetChatHistoryParams & { before?: string }) {
+type HistoryRow = schema.ChatMessage & {
+  attachments: schema.ChatMessageAttachment[];
+  cursorTimestamp: string;
+};
+const historyTimestamp = {
+  cursorTimestamp:
+    sql<string>`to_char(${schema.chatMessageTable.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as(
+      "cursor_timestamp",
+    ),
+};
+function boundary(row: HistoryRow) {
+  return encodeChatCursor({
+    kind: "history",
+    roomId: row.chatRoomId,
+    id: row.id,
+    timestamp: row.cursorTimestamp,
+  });
+}
+async function historyWindow(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  roomId: string,
+  rows: HistoryRow[],
+) {
+  const oldest = rows[rows.length - 1],
+    newest = rows[0];
+  const [older, newer] = oldest
+    ? await Promise.all([
+        tx
+          .select({ id: schema.chatMessageTable.id })
+          .from(schema.chatMessageTable)
+          .where(
+            and(
+              eq(schema.chatMessageTable.chatRoomId, roomId),
+              sql`(${schema.chatMessageTable.createdAt}, ${schema.chatMessageTable.id}) < (${oldest.cursorTimestamp}::timestamptz, ${oldest.id}::uuid)`,
+            ),
+          )
+          .limit(1),
+        tx
+          .select({ id: schema.chatMessageTable.id })
+          .from(schema.chatMessageTable)
+          .where(
+            and(
+              eq(schema.chatMessageTable.chatRoomId, roomId),
+              sql`(${schema.chatMessageTable.createdAt}, ${schema.chatMessageTable.id}) > (${newest.cursorTimestamp}::timestamptz, ${newest.id}::uuid)`,
+            ),
+          )
+          .limit(1),
+      ])
+    : [[], []];
+  return {
+    messages: (await attachReplyQuotes(tx, rows)).map(
+      ({ cursorTimestamp, ...m }) => canonicalChatMessage(m),
+    ),
+    olderCursor: older.length ? boundary(oldest) : null,
+    newerCursor: newer.length ? boundary(newest) : null,
+    hasMoreOlder: !!older.length,
+    hasMoreNewer: !!newer.length,
+  };
+}
+async function getVersionedChatHistory({
+  actor,
+  chatRoomId,
+  page,
+  limit = 20,
+  startAt,
+  endAt,
+  before,
+  after,
+}: GetChatHistoryParams & { before?: string; after?: string }) {
   const access = await resolveChatroomAccess(actor);
-  if (before && (page !== undefined || startAt || endAt)) throw new CustomError("before cannot be combined with page/startAt/endAt", 400, "CHAT_HISTORY_CURSOR_INVALID");
-  const cursor = before ? decodeChatCursor(before, "history") : undefined;
-  if (cursor && cursor.roomId !== chatRoomId) throw new CustomError("History cursor belongs to another room", 400, "CHAT_HISTORY_CURSOR_INVALID");
+  if (
+    (before && after) ||
+    ((before || after) && (page !== undefined || startAt || endAt))
+  )
+    throw new CustomError(
+      "Invalid history filters",
+      400,
+      "CHAT_HISTORY_CURSOR_INVALID",
+    );
+  const cursor =
+    before || after
+      ? decodeChatCursor((before || after)!, "history")
+      : undefined;
+  if (cursor && cursor.roomId !== chatRoomId)
+    throw new CustomError(
+      "History cursor belongs to another room",
+      400,
+      "CHAT_HISTORY_CURSOR_INVALID",
+    );
   return db.transaction(async (tx) => {
-    const [room] = await tx.select({ id: schema.chatRoomTable.id }).from(schema.chatRoomTable)
-      .where(accessibleRoomCondition(chatRoomId, access)).for("share");
+    const [room] = await tx
+      .select({ id: schema.chatRoomTable.id })
+      .from(schema.chatRoomTable)
+      .where(accessibleRoomCondition(chatRoomId, access))
+      .for("share");
     if (!room) throw new CustomError("Chat room not found or not active", 404);
     const pagination = getPagination(page ?? 1, limit);
     const conditions = compactConditions([
       eq(schema.chatMessageTable.chatRoomId, chatRoomId),
       startAt ? gte(schema.chatMessageTable.createdAt, startAt) : undefined,
       endAt ? lte(schema.chatMessageTable.createdAt, endAt) : undefined,
-      cursor ? sql`(${schema.chatMessageTable.createdAt}, ${schema.chatMessageTable.id}) < (${cursor.timestamp}::timestamptz, ${cursor.id}::uuid)` : undefined,
+      cursor
+        ? after
+          ? sql`(${schema.chatMessageTable.createdAt}, ${schema.chatMessageTable.id}) > (${cursor.timestamp}::timestamptz, ${cursor.id}::uuid)`
+          : sql`(${schema.chatMessageTable.createdAt}, ${schema.chatMessageTable.id}) < (${cursor.timestamp}::timestamptz, ${cursor.id}::uuid)`
+        : undefined,
     ]);
-    const [{ total }] = await tx.select({ total: count() }).from(schema.chatMessageTable).where(conditions);
+    const [{ total }] = await tx
+      .select({ total: count() })
+      .from(schema.chatMessageTable)
+      .where(conditions);
     const rows = await tx.query.chatMessageTable.findMany({
-      where: conditions, limit: pagination.limit + 1, offset: cursor ? 0 : pagination.offset,
-      orderBy: (messages, { desc }) => [desc(messages.createdAt), desc(messages.id)],
-      extras: { cursorTimestamp: sql<string>`to_char(${schema.chatMessageTable.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as("cursor_timestamp") },
+      where: conditions,
+      limit: pagination.limit + 1,
+      offset: cursor ? 0 : pagination.offset,
+      orderBy: (m, { asc, desc }) =>
+        after ? [asc(m.createdAt), asc(m.id)] : [desc(m.createdAt), desc(m.id)],
+      extras: historyTimestamp,
       with: { attachments: true },
     });
-    const hasMore = rows.length > pagination.limit;
     const pageRows = rows.slice(0, pagination.limit);
-    const oldest = pageRows[pageRows.length - 1];
-    // Date-filtered pages stay on legacy pagination; they cannot start an unfiltered cursor chain.
-    const nextCursor = hasMore && oldest && !startAt && !endAt ? encodeChatCursor({ kind: "history", roomId: chatRoomId, id: oldest.id, timestamp: oldest.cursorTimestamp }) : null;
+    if (after) pageRows.reverse();
+    const window = await historyWindow(tx, chatRoomId, pageRows);
+    const filtered = !!(startAt || endAt);
     return {
-      messages: pageRows.map(({ cursorTimestamp, ...message }) => canonicalChatMessage(message)),
-      ...(cursor ? {} : { total, page: pagination.page, totalPages: getTotalPages(total, pagination.limit) }),
-      limit: pagination.limit, hasMore, nextCursor,
+      ...window,
+      ...(filtered ? { olderCursor: null, newerCursor: null, hasMoreOlder: rows.length > pagination.limit, hasMoreNewer: pagination.page > 1 && pageRows.length > 0 } : {}),
+      ...(cursor
+        ? {}
+        : {
+            total,
+            page: pagination.page,
+            totalPages: getTotalPages(total, pagination.limit),
+          }),
+      limit: pagination.limit,
+      hasMore: filtered ? rows.length > pagination.limit : window.hasMoreOlder,
+      nextCursor: filtered ? null : window.olderCursor,
+    };
+  });
+}
+
+export async function getChatHistoryAround(input: {
+  actor: ChatroomActor;
+  chatRoomId: string;
+  messageId: string;
+  limit?: number;
+}) {
+  const access = await resolveChatroomAccess(input.actor);
+  const limit = Math.max(1, Math.min(input.limit ?? 20, 50));
+  return db.transaction(async (tx) => {
+    const [room] = await tx
+      .select({ id: schema.chatRoomTable.id })
+      .from(schema.chatRoomTable)
+      .where(accessibleRoomCondition(input.chatRoomId, access))
+      .for("share");
+    if (!room) throw new CustomError("Chat room not found or not active", 404);
+    const target = await tx.query.chatMessageTable.findFirst({
+      where: and(
+        eq(schema.chatMessageTable.chatRoomId, input.chatRoomId),
+        eq(schema.chatMessageTable.id, input.messageId),
+      ),
+      extras: historyTimestamp,
+      with: { attachments: true },
+    });
+    if (!target)
+      throw new CustomError(
+        "Reply target unavailable",
+        404,
+        "CHAT_REPLY_TARGET_UNAVAILABLE",
+      );
+    const olderCount = Math.floor((limit - 1) / 2),
+      newerCount = limit - 1 - olderCount;
+    const [older, newer] = await Promise.all([
+      olderCount
+        ? tx.query.chatMessageTable.findMany({
+            where: and(
+              eq(schema.chatMessageTable.chatRoomId, input.chatRoomId),
+              sql`(${schema.chatMessageTable.createdAt}, ${schema.chatMessageTable.id}) < (${target.cursorTimestamp}::timestamptz, ${target.id}::uuid)`,
+            ),
+            orderBy: (m, { desc }) => [desc(m.createdAt), desc(m.id)],
+            limit: olderCount,
+            extras: historyTimestamp,
+            with: { attachments: true },
+          })
+        : [],
+      newerCount
+        ? tx.query.chatMessageTable.findMany({
+            where: and(
+              eq(schema.chatMessageTable.chatRoomId, input.chatRoomId),
+              sql`(${schema.chatMessageTable.createdAt}, ${schema.chatMessageTable.id}) > (${target.cursorTimestamp}::timestamptz, ${target.id}::uuid)`,
+            ),
+            orderBy: (m, { asc }) => [asc(m.createdAt), asc(m.id)],
+            limit: newerCount,
+            extras: historyTimestamp,
+            with: { attachments: true },
+          })
+        : [],
+    ]);
+    return {
+      ...(await historyWindow(tx, input.chatRoomId, [
+        ...newer.reverse(),
+        target,
+        ...older,
+      ])),
+      targetMessageId: target.id,
+      limit,
     };
   });
 }
@@ -562,7 +743,7 @@ async function writeMessagesAsRead(
       await publishChatRead(tx, room, readerType, messages);
       await publishChatRoom(tx, chatRoomId);
     }
-    return messages.map(canonicalChatMessage);
+    return (await attachReplyQuotes(tx, messages)).map(canonicalChatMessage);
   });
 }
 
@@ -701,7 +882,7 @@ export async function listChatRooms({
         attachments: true,
       },
     });
-    messages.forEach((m) => lastMessagesMap.set(m.id, m));
+    (await attachReplyQuotes(db, messages)).forEach((m) => lastMessagesMap.set(m.id, m));
   }
 
   const rooms = roomsData.map((room) => {
@@ -743,7 +924,7 @@ export async function listChatRooms({
       orderId: order?.id ?? null,
       product,
       totalUnread: Number(unreadCount),
-      lastMessage: lastMessage ? legacyChatMessage(lastMessage) : null,
+      lastMessage: lastMessage ? legacyChatMessage(canonicalChatMessage(lastMessage)) : null,
       order: order
         ? {
             id: order.id,
@@ -903,7 +1084,7 @@ export async function listAdminChatRooms({
         attachments: true,
       },
     });
-    messages.forEach((m) => lastMessagesMap.set(m.id, m));
+    (await attachReplyQuotes(db, messages)).forEach((m) => lastMessagesMap.set(m.id, m));
   }
 
   const rooms = roomsData.map((room) => {
@@ -945,7 +1126,7 @@ export async function listAdminChatRooms({
       orderId: order?.id ?? null,
       product,
       totalUnread: Number(unreadCount),
-      lastMessage: lastMessage ? legacyChatMessage(lastMessage) : null,
+      lastMessage: lastMessage ? legacyChatMessage(canonicalChatMessage(lastMessage)) : null,
       order: order
         ? {
             id: order.id,

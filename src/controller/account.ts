@@ -134,6 +134,14 @@ class AccountController {
   }
 
   async login(req: Request, res: Response): Promise<any> {
+    return AccountController.authenticate(req, res, false);
+  }
+
+  async adminLogin(req: Request, res: Response): Promise<any> {
+    return AccountController.authenticate(req, res, true);
+  }
+
+  private static async authenticate(req: Request, res: Response, adminOnly: boolean): Promise<any> {
     const { email, password } = req.body;
     if (!email || !password) {
       return sendJsonResponse(res, {
@@ -145,9 +153,10 @@ class AccountController {
     const result = await accountService.getAdminAccountByEmailAndPassword(
       email,
       password,
+      adminOnly,
     );
     if (result.success) {
-      const session = await accountSessionService.start(result.data.id, result.data.credentialVersion);
+      const session = await accountSessionService.start(result.data.id, result.data.credentialVersion, adminOnly);
       if (!session.success) return sendJsonResponse(res, session);
       res.setHeader("Cache-Control", "no-store");
       sendRefreshToken(res, session.data.refreshToken, session.data.expiresAt);

@@ -2,6 +2,7 @@
 import { relations, sql } from "drizzle-orm";
 import { convertIndexToString } from "drizzle-orm/mysql-core";
 import {
+  AnyPgColumn,
   boolean,
   bigint,
   bigserial,
@@ -313,6 +314,7 @@ export const chatMessageTable = pgTable("chat_messages", {
     .references(() => chatRoomTable.id, { onDelete: "cascade" }),
   senderType: chatMessageSenderEnum("sender_type").notNull(),
   content: text("content"),
+  replyToMessageId: uuid("reply_to_message_id").references((): AnyPgColumn => chatMessageTable.id, { onDelete: "set null" }),
   clientMessageId: uuid("client_message_id"),
   senderIdentity: text("sender_identity"),
   requestFingerprint: text("request_fingerprint"),
@@ -327,6 +329,7 @@ export const chatMessageTable = pgTable("chat_messages", {
     .notNull(),
 }, (t) => ({
   versionCheck: check("chat_messages_version_ck", sql`${t.version} > 0`),
+  replyTargetIdx: index("chat_messages_reply_target_idx").on(t.replyToMessageId),
   unreadIdx: index("chat_messages_unread_room_idx").on(t.chatRoomId, t.senderType).where(sql`${t.isRead} = false`),
   historyIdx: index("chat_messages_room_history_idx").on(t.chatRoomId, t.createdAt.desc(), t.id.desc()),
   clientMessageUnique: uniqueIndex("chat_messages_client_retry_uk").on(t.chatRoomId, t.senderIdentity, t.clientMessageId),
@@ -633,7 +636,6 @@ export const userTable = pgTable(
     phone: text("phone"),
     address: text("address"),
     avatar_url: text("avatar_url"),
-    termsAcceptedAt: timestamp("terms_accepted_at", { withTimezone: true }),
 
     groupId: uuid("group_id").references(() => groupTable.id),
     timezone: text("timezone"),
@@ -2626,6 +2628,10 @@ export const chatMessageRelations = relations(
       fields: [chatMessageTable.chatRoomId],
       references: [chatRoomTable.id],
     }),
+    replyTarget: one(chatMessageTable, {
+      fields: [chatMessageTable.replyToMessageId], references: [chatMessageTable.id], relationName: "chatMessageReply",
+    }),
+    replies: many(chatMessageTable, { relationName: "chatMessageReply" }),
     attachments: many(chatMessageAttachmentTable),
   }),
 );
@@ -3170,3 +3176,60 @@ export const adRefillEventTable = pgTable("ad_refill_events", {
   advertisementId: uuid("advertisement_id").primaryKey().references(() => advertisementTable.id, { onDelete: "restrict" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// Documents live in R2; these rows retain version identity and consent evidence.
+export const consentPolicyTable = pgTable("consent_policies", {
+  key: text("key").primaryKey(),
+  currentVersionId: uuid("current_version_id").references((): AnyPgColumn => consentVersionTable.id, { onDelete: "restrict" }),
+  enforcementEnabled: boolean("enforcement_enabled").notNull().default(false),
+  revision: integer("revision").notNull().default(0),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [check("consent_policy_revision_nonnegative", sql`${t.revision} >= 0`),
+  check("consent_policy_enforcement_initialized", sql`NOT ${t.enforcementEnabled} OR ${t.currentVersionId} IS NOT NULL`)]);
+
+export const consentVersionTable = pgTable("consent_versions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  policyKey: text("policy_key").notNull().references(() => consentPolicyTable.key, { onDelete: "restrict" }),
+  version: text("version").notNull(),
+  title: text("title").notNull(),
+  locale: text("locale").notNull().default("zh-TW"),
+  objectKey: text("object_key").notNull().unique(),
+  // AES-GCM key for an encrypted draft in the existing public bucket. Never serialized.
+  draftEncryptionKey: text("draft_encryption_key"),
+  documentUrl: text("document_url"),
+  documentSha256: text("document_sha256").notNull(),
+  byteSize: integer("byte_size").notNull(),
+  contentType: text("content_type").notNull().default("text/html; charset=utf-8"),
+  createdByAccountId: uuid("created_by_account_id"),
+  publishedByAccountId: uuid("published_by_account_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  publishedAt: timestamp("published_at", { withTimezone: true }),
+}, (t) => [uniqueIndex("consent_versions_policy_version_unique").on(t.policyKey, t.version),
+  check("consent_versions_size_positive", sql`${t.byteSize} > 0`),
+  check("consent_versions_publication_complete", sql`${t.publishedAt} IS NULL OR (${t.documentUrl} IS NOT NULL AND ${t.draftEncryptionKey} IS NULL)`)]);
+
+export const userConsentAcceptanceTable = pgTable("user_consent_acceptances", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => userTable.id, { onDelete: "restrict" }),
+  versionId: uuid("version_id").notNull().references(() => consentVersionTable.id, { onDelete: "restrict" }),
+  documentSha256: text("document_sha256").notNull(),
+  acceptedAt: timestamp("accepted_at", { withTimezone: true }).notNull().defaultNow(),
+  source: text("source").notNull().default("app"),
+}, (t) => [uniqueIndex("user_consent_acceptances_user_version_unique").on(t.userId, t.versionId),
+  index("user_consent_acceptances_user_time_idx").on(t.userId, t.acceptedAt)]);
+
+export const consentAuditEventTable = pgTable("consent_audit_events", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  policyKey: text("policy_key").notNull().references(() => consentPolicyTable.key, { onDelete: "restrict" }),
+  versionId: uuid("version_id").references(() => consentVersionTable.id, { onDelete: "restrict" }),
+  actorAccountId: uuid("actor_account_id"),
+  action: text("action").notNull(),
+  revision: integer("revision").notNull(),
+  enforcementEnabled: boolean("enforcement_enabled").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type ConsentPolicy = typeof consentPolicyTable.$inferSelect;
+export type ConsentVersion = typeof consentVersionTable.$inferSelect;
+export type NewConsentVersion = typeof consentVersionTable.$inferInsert;
+export type UserConsentAcceptance = typeof userConsentAcceptanceTable.$inferSelect;

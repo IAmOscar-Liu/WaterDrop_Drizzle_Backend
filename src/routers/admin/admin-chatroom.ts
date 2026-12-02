@@ -28,6 +28,12 @@ router.use(adminChatroomSyncRouter);
  *           enum: [user, admin, seller]
  *         content:
  *           type: string
+ *         replyToMessageId:
+ *           type: string
+ *           format: uuid
+ *           nullable: true
+ *         replyTo:
+ *           $ref: '#/components/schemas/ChatReplyQuote'
  *         isRead:
  *           type: boolean
  *         createdAt:
@@ -99,10 +105,6 @@ router.use(adminChatroomSyncRouter);
  *           nullable: true
  *         avatar_url:
  *           type: string
- *           nullable: true
- *         termsAcceptedAt:
- *           type: string
- *           format: date-time
  *           nullable: true
  *         groupId:
  *           type: string
@@ -450,7 +452,13 @@ router.get(
  *                 description: Must match the authenticated account role; seller employees use seller.
  *               content:
  *                 type: string
+ *                 nullable: true
  *                 description: The text content of the message. Required if attachments is empty.
+ *               replyToMessageId:
+ *                 type: string
+ *                 format: uuid
+ *                 nullable: true
+ *                 description: Optional saved original message in this same room. Only a reference is accepted; replyTo summaries are server-generated.
  *               attachments:
  *                 type: array
  *                 nullable: true

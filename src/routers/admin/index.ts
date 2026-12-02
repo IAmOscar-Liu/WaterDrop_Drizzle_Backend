@@ -13,7 +13,10 @@ import SystemRouter from "./admin-system";
 import DashboardRouter from "./admin-dashboard";
 import SidebarNotificationRouter from "./admin-sidebar-notification";
 
+import UserConsentRouter from "./admin-user-consent";
+
 const router = Router();
+router.use("/user-consent", UserConsentRouter);
 
 router.use("/seller-earnings", SellerEarningsRouter);
 router.use("/account", AccountRouter);

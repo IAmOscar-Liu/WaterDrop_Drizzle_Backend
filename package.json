@@ -91,7 +91,11 @@
     "_test:payment-safety": "NODE_ENV=test NO_CRON=true tsx src/tests/paymentSafety.integration.ts",
     "test:error-handling": "tsx src/tests/errorHandling.integration.ts",
     "test:seller-earnings": "NODE_ENV=test tsx src/tests/runTestSuite.ts seller-earnings",
-    "_test:seller-earnings": "NODE_ENV=test NO_CRON=true tsx src/tests/sellerEarnings.integration.ts"
+    "_test:seller-earnings": "NODE_ENV=test NO_CRON=true tsx src/tests/sellerEarnings.integration.ts",
+    "test:user-consent": "NODE_ENV=test tsx src/tests/runTestSuite.ts user-consent",
+    "_test:user-consent": "NODE_ENV=test NO_CRON=true tsx src/tests/userConsent.integration.ts",
+    "consent:bootstrap": "tsx src/scripts/bootstrapUserConsent.ts",
+    "consent:initialize-development": "tsx src/scripts/initializeDevelopmentConsent.ts"
   },
   "keywords": [],
   "author": "",

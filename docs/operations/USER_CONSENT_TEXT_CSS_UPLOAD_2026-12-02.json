@@ -1,0 +1,53 @@
+{
+  "date": "2026-12-02",
+  "reason": "Move reading detection entirely into Flutter; HTML contains text and CSS only",
+  "remoteDatabaseChanges": false,
+  "uploads": [
+    {
+      "environment": "local",
+      "bucket": "waterdrop-storage-dev",
+      "source": "src/assets/html/local-development/user-consent.html",
+      "versionId": "1ea949ba-d317-537d-ae03-95a34ab26e02",
+      "version": "2026-12-02.aeaa7d26452c",
+      "objectKey": "consent/local-development/published/1ea949ba-d317-537d-ae03-95a34ab26e02/aeaa7d26452c345c324406f5016250331c40bc18f699557650f2d8af0f04a59a.html",
+      "documentUrl": "https://pub-70f69db2f09b476b96752f015a64b347.r2.dev/consent/local-development/published/1ea949ba-d317-537d-ae03-95a34ab26e02/aeaa7d26452c345c324406f5016250331c40bc18f699557650f2d8af0f04a59a.html",
+      "documentSha256": "aeaa7d26452c345c324406f5016250331c40bc18f699557650f2d8af0f04a59a",
+      "byteSize": 17111,
+      "registeredLocally": false,
+      "databaseAccess": "none",
+      "publicVerified": true,
+      "textAndCssUnchanged": true,
+      "containsScript": false
+    },
+    {
+      "environment": "stg",
+      "bucket": "waterdrop-storage-stg",
+      "source": "src/assets/html/user-consent.html",
+      "versionId": "b5488231-b07c-59a5-a4e3-2471e53f2501",
+      "version": "2026-12-02.837fed4a92bd",
+      "objectKey": "consent/stg/published/b5488231-b07c-59a5-a4e3-2471e53f2501/837fed4a92bdf45e8737372a578ba2aac96104c635aaff642f1a622a17d27630.html",
+      "documentUrl": "https://pub-3bbc7e31d18640b6a469084beec4b1d0.r2.dev/consent/stg/published/b5488231-b07c-59a5-a4e3-2471e53f2501/837fed4a92bdf45e8737372a578ba2aac96104c635aaff642f1a622a17d27630.html",
+      "documentSha256": "837fed4a92bdf45e8737372a578ba2aac96104c635aaff642f1a622a17d27630",
+      "byteSize": 16309,
+      "registeredLocally": false,
+      "databaseAccess": "none",
+      "publicVerified": true,
+      "textAndCssUnchanged": true,
+      "containsScript": false
+    }
+  ],
+  "localPublication": {
+    "environment": "local",
+    "previousVersionId": "f39c9706-b068-53b4-a11f-e57cb8cafe07",
+    "currentVersionId": "1ea949ba-d317-537d-ae03-95a34ab26e02",
+    "version": "2026-12-02.aeaa7d26452c",
+    "enforcementEnabled": true,
+    "policyRevision": 3,
+    "users": [
+      {
+        "name": "Oscar Lo",
+        "requiresConsent": true
+      }
+    ]
+  }
+}

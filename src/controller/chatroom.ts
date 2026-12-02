@@ -51,13 +51,14 @@ class ChatroomController {
 
   async sendMessage(req: RequestWithId, res: Response): Promise<any> {
     const { chatRoomId } = req.params;
-    const { senderType, content, attachments } = req.body;
+    const { senderType, content, attachments, replyToMessageId } = req.body;
     const result = await chatroomService.sendMessage({
       actor: chatroomActor(req),
       chatRoomId,
       senderType,
       content,
       attachments,
+      replyToMessageId,
     });
     sendJsonResponse(res, result);
   }

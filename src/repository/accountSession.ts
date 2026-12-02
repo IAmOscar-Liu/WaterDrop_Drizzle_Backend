@@ -22,12 +22,13 @@ async function checkEmployeeParent(tx: Tx, account: schema.Account) {
 }
 
 // Every mutation locks account -> session -> token. Reset/password changes use the same order.
-export async function createAccountSession(accountId: string, expectedVersion: number) {
+export async function createAccountSession(accountId: string, expectedVersion: number, adminOnly = false) {
   return db.transaction(async (tx) => {
     const [account] = await tx.select().from(schema.accountTable).where(eq(schema.accountTable.id, accountId)).for("update");
     if (!account || account.status !== "active" || account.deletedAt || account.credentialVersion !== expectedVersion) {
       throw new CustomError("Credentials changed; please log in again", 401, "ACCOUNT_CREDENTIALS_CHANGED");
     }
+    if (adminOnly && account.role !== "admin") throw new CustomError("Platform administrator access required", 403, "ADMIN_ROLE_REQUIRED");
     await checkEmployeeParent(tx, account);
     const [session] = await tx.insert(sessions).values({ accountId, credentialVersion: expectedVersion,
       expiresAt: sql`clock_timestamp() + interval '30 days'` }).returning();

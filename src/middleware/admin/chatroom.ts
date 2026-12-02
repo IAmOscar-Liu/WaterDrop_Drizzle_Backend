@@ -28,7 +28,9 @@ export const chatroomValidation = {
   sendMessageBody: z
     .object({
       senderType: adminMessageSender,
-      content: z.string().optional(),
+      content: z.string().nullable().optional(),
+      replyToMessageId: uuid.nullable().optional(),
+      replyTo: z.never().optional(),
       attachments: z
         .array(
           z.object({

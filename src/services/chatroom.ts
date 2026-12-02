@@ -58,7 +58,8 @@ class ChatroomService {
     actor: ChatroomActor;
     chatRoomId: string;
     senderType: schema.ChatMessage["senderType"];
-    content: string;
+    content: string | null;
+    replyToMessageId?: string | null;
     attachments?: Omit<schema.NewChatMessageAttachment, "chatMessageId">[];
   }): Promise<ServiceResponse<Awaited<ReturnType<typeof sendChatMessage>>>> {
     try {

@@ -1,0 +1,20 @@
+{
+  "environment": "local",
+  "legacyColumnRemoved": true,
+  "versionedConsentAndAuditUnchanged": true,
+  "versionCount": 2,
+  "acceptanceCount": 1,
+  "policyRevision": 3,
+  "enforcementEnabled": true,
+  "date": "2026-12-02",
+  "migration": "drizzle/local/0128_fluffy_madelyne_pryor.sql",
+  "legacyEndpoint": "POST /api/auth/terms-accepted-at removed; returns 404",
+  "remoteDatabaseChanges": false,
+  "validation": [
+    "npm run build",
+    "npm run test:user-consent",
+    "npm run test:api",
+    "Flutter full suite: 487 passed, 2 skipped",
+    "Targeted Flutter analysis: no issues"
+  ]
+}

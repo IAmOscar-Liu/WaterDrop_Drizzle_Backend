@@ -16,11 +16,16 @@ export const adminChatroomSyncValidation = {
   }).strict().refine((q) => !(q.snapshot === "true" && q.listSnapshot), "snapshot and listSnapshot cannot coexist")
     .refine((q) => !(q.supportOnly === "true" && (q.productId || q.productVariantId)), "supportOnly cannot be combined with product filters"),
   roomParams: chatroomValidation.messageParams,
-  historyQuery: pageQuery.merge(dateRangeQuery).extend({ before: z.string().min(1).max(2048).optional() })
-    .refine((q) => !(q.before && (q.page !== undefined || q.startAt !== undefined || q.endAt !== undefined)), "before cannot be combined with page or date filters"),
+  aroundParams: z.object({ chatRoomId: uuid, messageId: uuid }),
+  aroundQuery: z.object({ limit: z.coerce.number().int().min(1).max(50).default(20) }).strict(),
+  historyQuery: z.object({ page: z.coerce.number().int().min(1).optional(), limit: z.coerce.number().int().min(1).max(100).optional(), before: z.string().min(1).max(2048).optional(), after: z.string().min(1).max(2048).optional() }).merge(dateRangeQuery)
+    .refine(q => !(q.before && q.after), "before and after cannot coexist")
+    .refine(q => !((q.before || q.after) && (q.page !== undefined || q.startAt !== undefined || q.endAt !== undefined)), "cursor cannot be combined with page/date filters"),
   sendBody: z.object({
     senderType: z.enum(["admin", "seller"]).optional(),
-    content: z.string().optional(),
+    content: z.string().nullable().optional(),
+    replyToMessageId: uuid.nullable().optional(),
+    replyTo: z.never().optional(),
     clientMessageId: uuid.optional(),
     attachments: z.array(z.object({ url: nonEmptyString, name: z.string().nullable().optional(),
       mimeType: z.string().nullable().optional(), size: nonNegativeNumber.nullable().optional() })).nullable().optional(),

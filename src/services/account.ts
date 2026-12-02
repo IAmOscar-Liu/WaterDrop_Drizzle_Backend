@@ -64,11 +64,13 @@ class AdminService {
   async getAdminAccountByEmailAndPassword(
     email: string,
     password: string,
+    adminOnly = false,
   ): Promise<
     ServiceResponse<Awaited<ReturnType<typeof getAccountByEmailAndPassword>>>
   > {
     try {
       let account = await getAccountByEmailAndPassword(email, password); // Replace with real data fetching logic
+      if (adminOnly && account.role !== "admin") throw new CustomError("Platform administrator access required", 403, "ADMIN_ROLE_REQUIRED");
       account = await updateAccountLastLogin(account.id, account.credentialVersion);
       return { success: true, data: account };
     } catch (error) {

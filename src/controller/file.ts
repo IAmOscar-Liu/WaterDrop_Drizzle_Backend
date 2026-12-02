@@ -1,10 +1,16 @@
 import { Request, Response } from "express";
 import { getUserContentAssetPath } from "../lib/userContentAssets";
+import consentService from "../services/userConsent";
 import fileService from "../services/file";
 import { sendJsonResponse } from "../lib/general";
 
 class FileController {
-  renderUserConsentDocument(_: Request, res: Response) {
+  async renderUserConsentDocument(_: Request, res: Response) {
+    res.setHeader("Cache-Control", "no-store");
+    const result = await consentService.current();
+    if (!result.success) return sendJsonResponse(res, result);
+    if (result.data.currentVersion?.documentUrl) return res.redirect(302, result.data.currentVersion.documentUrl);
+    // Pre-cutover compatibility only. Once seeded, document bytes are served by R2.
     res.sendFile(getUserContentAssetPath("consent"));
   }
 

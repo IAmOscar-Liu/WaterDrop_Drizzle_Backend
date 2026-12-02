@@ -12,6 +12,8 @@ names, and non-admin app behavior that is intentionally absent from Swagger.
 
 ## Current status
 
+- [Chatroom reply APIs and bounded original-message navigation](CHATROOM_REPLY_API_CHANGES.md)
+
 | Scope | Status | FE action |
 | --- | --- | --- |
 | Original checklist Section 1 | Implemented and tested | Migrate to the documented canonical routes. |
@@ -27,6 +29,8 @@ at `docs/plans/ADMIN_SECTION_3_WITHDRAWAL_PLAN.md`.
 Latest seller finance implementation (2026-11-17): [賣家收益、存提申請與廣告自動補款](SELLER_EARNINGS_AND_AD_AUTOMATION.md) — separate revenue wallet, request review, batch ads and event-driven refill; not deployed. This supersedes the historical Section 3 pending status below for this branch.
 
 ## Admin web FE — recommended reading order
+
+User consent management (2026-12-02): [用戶同意書管理](ADMIN_USER_CONSENT_API_CHANGES.md) — platform-admin HTML upload, sandboxed preview, explicit publication, revision checks and enforcement control. Local migration and initial publication completed; enforcement disabled. Remote database rollout remains pending.
 
 Account deletion update (2026-11-24): [帳號軟刪除權限更新](ACCOUNT_SOFT_DELETE_API_CHANGES.md) — admins may soft-delete sellers/employees; sellers may delete only their own employees. Parent seller deletion blocks employee access and preserves business history. Pending deployment.
 

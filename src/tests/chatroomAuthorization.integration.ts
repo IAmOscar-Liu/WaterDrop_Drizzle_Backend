@@ -1,3 +1,4 @@
+import { assertChatReplies } from "./chatReplyAssertions";
 import "../lib/env";
 
 import assert from "node:assert/strict";
@@ -159,7 +160,8 @@ async function run() {
     await db.update(schema.accountTable).set({ status: "active" }).where(eq(schema.accountTable.id, seller.id));
     const systemMessage = await sendSystemChatMessage({ chatRoomId: room.id, senderType: "seller", content: "Refund automation" });
     assert.equal(systemMessage?.content, "Refund automation");
-    console.log("Chatroom authorization integration tests passed");
+    await assertChatReplies(request, room.id, otherRoom.id, users[0].id, seller.id, employee.id, admin.id);
+    console.log("Chatroom authorization and reply integration tests passed");
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     await client.end();

@@ -1,3 +1,4 @@
+import { getChatHistoryAround } from "../repository/chatroom";
 import { assertAccountSession } from "../repository/accountSession";
 import { assertAdminCredentialVersion } from "../repository/adminScope";
 import { Response } from "express";
@@ -28,6 +29,7 @@ export default {
     catch (error) { sendJsonResponse(res, handleServiceError(error)); }
   },
   list: (input: Parameters<typeof listAdminSyncChatRooms>[0]) => respond(() => listAdminSyncChatRooms(input)),
+  around: (input: Parameters<typeof getChatHistoryAround>[0]) => respond(() => getChatHistoryAround(input)),
   history: (input: Parameters<typeof getAdminSyncChatHistory>[0]) => respond(() => getAdminSyncChatHistory(input)),
   read: (roomId: string, accountId: string, readerType?: "admin" | "seller") => respond(() => markAdminSyncMessagesAsRead(roomId, { kind: "account", id: accountId }, readerType)),
   send: (input: Parameters<typeof sendAdminSyncChatMessage>[0]) => respond(async () => {

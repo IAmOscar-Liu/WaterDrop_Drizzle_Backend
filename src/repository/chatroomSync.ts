@@ -1,3 +1,4 @@
+import { attachReplyQuotes, ChatReplyQuote } from "./chatReplies";
 import { invalidateBadge } from "./appBadge";
 import { visibleChatOrder } from "../lib/chatOrder";
 import { lockAdminChatPublication, appendAdminChatEvent, pruneAdminChatSyncData } from "./adminChatroomSync";
@@ -10,9 +11,9 @@ import { minimumVariantPrice } from "./utils/product";
 
 export type ChatTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-export function canonicalChatMessage<T extends schema.ChatMessage>(message: T) {
+export function canonicalChatMessage<T extends schema.ChatMessage & { replyTo?: ChatReplyQuote | null }>(message: T) {
   const { senderIdentity, requestFingerprint, ...publicMessage } = message;
-  return publicMessage;
+  return { ...publicMessage, replyTo: message.replyTo ?? null };
 }
 
 function getVariantDisplayName(
@@ -123,7 +124,7 @@ export async function readChatSummaries(tx: ChatTx, userId: string | undefined, 
         attachments: true,
       },
     });
-    messages.forEach((m) => lastMessagesMap.set(m.id, m));
+    (await attachReplyQuotes(tx, messages)).forEach((m) => lastMessagesMap.set(m.id, m));
   }
 
   const rooms = roomsData.map((room) => {
