@@ -1,4 +1,7 @@
+import { assertChatMultipart, assertAdminChatMultipart } from "./chatMultipartAssertions";
 import { assertChatReplies } from "./chatReplyAssertions";
+import { assertChatDocuments } from "./chatDocumentAssertions";
+import { assertChatMessageMutations } from "./chatMessageMutationAssertions";
 import "../lib/env";
 
 import assert from "node:assert/strict";
@@ -161,6 +164,12 @@ async function run() {
     const systemMessage = await sendSystemChatMessage({ chatRoomId: room.id, senderType: "seller", content: "Refund automation" });
     assert.equal(systemMessage?.content, "Refund automation");
     await assertChatReplies(request, room.id, otherRoom.id, users[0].id, seller.id, employee.id, admin.id);
+    await assertChatDocuments(baseUrl, room.id, inactive.id, products[0].id,
+      users[0].id, users[1].id, seller.id, otherSeller.id, employee.id, admin.id);
+    await assertAdminChatMultipart(baseUrl, room.id, seller.id, otherSeller.id, employee.id, admin.id);
+    await assertChatMultipart(baseUrl, room.id, inactive.id, users[0].id, users[1].id);
+    await assertChatMessageMutations(request, room.id, otherRoom.id,
+      users[0].id, users[1].id, seller.id, employee.id, admin.id);
     console.log("Chatroom authorization and reply integration tests passed");
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));

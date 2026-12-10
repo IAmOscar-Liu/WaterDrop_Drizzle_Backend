@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { saveWithAccountAvatar } from "./accountAvatar";
 import { prepareSellerRegistration, sendRegistrationVerification } from "./accountEmailVerification";
 import * as schema from "../db/schema";
 import { CustomError, handleServiceError } from "../lib/error";
@@ -15,6 +17,7 @@ import {
   assignAccountParent,
   listAccountEmployees,
   createSubAccount,
+  assertSubAccountCreateAccess,
   softDeleteAccount,
   CreateSubAccountInput,
 } from "../repository/account";
@@ -27,9 +30,13 @@ class AdminService {
     catch (error) { return handleServiceError(error); }
   }
 
-  async createSubAccount(requesterId: string, input: CreateSubAccountInput) {
+  async createSubAccount(requesterId: string, input: CreateSubAccountInput, avatar?: Express.Multer.File) {
     try {
-      return { success: true as const, data: await createSubAccount(requesterId, input) };
+      if (avatar) await assertSubAccountCreateAccess(requesterId, input);
+      const id = randomUUID();
+      const data = await saveWithAccountAvatar(id, avatar, (url) => createSubAccount(requesterId, input,
+        url ? { id, avatar_url: url } : undefined));
+      return { success: true as const, data };
     } catch (error) {
       return handleServiceError(error);
     }
@@ -49,10 +56,13 @@ class AdminService {
   async createAdminAccount(
     accountData: schema.NewAccount,
     ip: string = "unknown",
+    avatar?: Express.Multer.File,
   ): Promise<ServiceResponse<Awaited<ReturnType<typeof createAccount>>>> {
     try {
       const page = await prepareSellerRegistration(ip);
-      let account = await createAccount(accountData); // Replace with real data fetching logic
+      const id = randomUUID();
+      let account = await saveWithAccountAvatar(id, avatar, (url) => createAccount({ ...accountData,
+        ...(url ? { id, avatar_url: url } : {}) }));
       account = await updateAccountLastLogin(account.id, account.credentialVersion);
       await sendRegistrationVerification(account.id, account.credentialVersion, page);
       return { success: true, data: account };
@@ -104,12 +114,16 @@ class AdminService {
   async updateAdminAccount({
     accountId,
     update,
+    avatar,
   }: {
     accountId: string;
     update: Parameters<typeof updateAccount>[1];
+    avatar?: Express.Multer.File;
   }): Promise<ServiceResponse<Awaited<ReturnType<typeof updateAccount>>>> {
     try {
-      const account = await updateAccount(accountId, update); // Replace with real data fetching logic
+      if (avatar) await getAccountById(accountId);
+      const account = await saveWithAccountAvatar(accountId, avatar,
+        (url) => updateAccount(accountId, { ...update, ...(url ? { avatar_url: url } : {}) }));
       if (account) {
         return { success: true, data: account };
       } else {

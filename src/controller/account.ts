@@ -76,7 +76,7 @@ class AccountController {
       realName,
       ...(address !== undefined ? { address: String(address) } : {}),
       role: "seller",
-    }, req.ip ?? req.socket.remoteAddress ?? "unknown");
+    }, req.ip ?? req.socket.remoteAddress ?? "unknown", (req.files as Express.Multer.File[] | undefined)?.[0]);
     if (!result.success && result.statusCode === 429) res.setHeader("Retry-After", "3600");
     if (result.success) {
       const session = await accountSessionService.start(result.data.id, result.data.credentialVersion);
@@ -121,7 +121,7 @@ class AccountController {
       password,
       phone,
       address,
-    });
+    }, (req.files as Express.Multer.File[] | undefined)?.[0]);
     sendJsonResponse(res, accountResponse(result));
   }
 
@@ -253,6 +253,7 @@ class AccountController {
 
     const result = await accountService.updateAdminAccount({
       accountId: id,
+      avatar: (req.files as Express.Multer.File[] | undefined)?.[0],
       update: {
         ...(companyInfo !== undefined ? { companyInfo } : {}),
         ...(name ? { name: String(name) } : {}),

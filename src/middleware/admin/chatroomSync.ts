@@ -1,4 +1,6 @@
+import { adminChatMultipartPayload } from "./chatMultipart";
 import { z } from "zod";
+import { chatMessageMutationValidation } from "../chatMessageMutation";
 import { chatroomValidation } from "./chatroom";
 import { dateRangeQuery, nonEmptyString, nonNegativeNumber, uuid } from "./common";
 
@@ -7,6 +9,8 @@ const pageQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 export const adminChatroomSyncValidation = {
+  multipartSendBody: adminChatMultipartPayload,
+  mutation: chatMessageMutationValidation,
   eventsQuery: z.object({}).strict(),
   listQuery: pageQuery.extend({
     productId: uuid.optional(), productVariantId: uuid.optional(),

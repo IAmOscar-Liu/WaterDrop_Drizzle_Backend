@@ -1,3 +1,6 @@
+import { sendAdminAttachments } from "../../controller/chatMultipart";
+import { createMultipartUpload } from "../../middleware/multipart";
+import messageMutationController from "../../controller/chatMessageMutation";
 import adminChatroomSyncRouter from "./admin-chatroom-sync";
 import { Router } from "express";
 import ChatroomController from "../../controller/chatroom";
@@ -6,6 +9,10 @@ import validateZod from "../../middleware/validateZod";
 import { adminValidation } from "../../middleware/admin";
 
 const router = Router();
+router.post("/message/:chatRoomId/attachments", isAuth, validateZod({ params: adminValidation.chatroom.messageParams }), createMultipartUpload({ schema: adminValidation.chatroom.multipartSendBody, maxFiles: 20, fileBytes: 50 * 1024 * 1024, totalBytes: 50 * 1024 * 1024, payloadBytes: 64 * 1024 }), sendAdminAttachments);
+router.patch("/message/:chatRoomId/:messageId", isAuth, validateZod({ params: adminValidation.chatroom.mutation.params, body: adminValidation.chatroom.mutation.editBody }), messageMutationController.edit);
+router.delete("/message/:chatRoomId/:messageId", isAuth, validateZod({ params: adminValidation.chatroom.mutation.params, body: adminValidation.chatroom.mutation.deleteBody }), messageMutationController.remove);
+
 router.use(adminChatroomSyncRouter);
 /**
  * @swagger
@@ -18,6 +25,36 @@ router.use(adminChatroomSyncRouter);
  *     ChatMessage:
  *       type: object
  *       properties:
+ *         isDeleted:
+ *           type: boolean
+ *           description: True for a soft-deleted message. Show 此訊息已刪除 and hide text, attachments, copy/reply/edit/delete actions.
+ *         isEdited:
+ *           type: boolean
+ *           description: True when editedAt is set. Show 已修改 for non-deleted messages.
+ *         editedAt:
+ *           type: string
+ *           format: date-time
+ *           nullable: true
+ *         deletedAt:
+ *           type: string
+ *           format: date-time
+ *           nullable: true
+ *           description: Soft deletion timestamp. Stored text, attachment rows and reply references remain; public responses redact them.
+ *         mutationWindowMinutes:
+ *           type: integer
+ *           minimum: 0
+ *           nullable: true
+ *           description: Server CHAT_MESSAGE_MUTATION_WINDOW_MINUTES value. Null means unlimited; zero disables changes. Use this value in clients rather than an independent setting.
+ *         mutationExpiresAt:
+ *           type: string
+ *           format: date-time
+ *           nullable: true
+ *           description: >-
+ *             createdAt plus the configured window (local: 15 minutes); null for unlimited or deleted messages. Edits never extend this deadline.
+ *         updatedAt:
+ *           type: string
+ *           format: date-time
+ *           description: Last send/edit/delete timestamp. Read receipts preserve it. The configured mutation window starts here, rather than createdAt.
  *         id:
  *           type: string
  *           format: uuid
@@ -28,6 +65,7 @@ router.use(adminChatroomSyncRouter);
  *           enum: [user, admin, seller]
  *         content:
  *           type: string
+ *           nullable: true
  *         replyToMessageId:
  *           type: string
  *           format: uuid
@@ -41,6 +79,7 @@ router.use(adminChatroomSyncRouter);
  *           format: date-time
  *         attachments:
  *           type: array
+ *           description: Images, videos or documents. Documents retain their original name, canonical MIME type and size in bytes; their public URLs use files/chat/<chatRoomId>/. For new files use the multipart message attachments endpoint.
  *           items:
  *             type: object
  *             properties:
@@ -462,7 +501,7 @@ router.get(
  *               attachments:
  *                 type: array
  *                 nullable: true
- *                 description: Array of attachments. Required if content is empty.
+ *                 description: Images, videos or documents. Required if content is empty. Use the multipart message attachments endpoint for new files; JSON accepts existing public URLs with original name, canonical MIME type and byte size.
  *                 items:
  *                   type: object
  *                   required: [url]

@@ -1,18 +1,18 @@
 # FE confirmation package
 
-Last updated: 2026-09-17
+Last updated: 2026-12-10
 
-This folder is the frontend handoff package for the current backend changes.
-It includes both admin-web contracts and the app/Flutter coin-ledger changes so
-the complete package can be shared at once.
+For the recent product, advertisement and chatroom changes, send FE these two
+seller/admin-web documents:
+
+- [Simple FE developer guide](FE_API_GUIDE.md) — behavior and endpoint overview, without implementation code.
+- [Complete AI implementation reference](FE_API_IMPLEMENTATION_REFERENCE.md) — payloads, responses, limits, retries, synchronization and acceptance criteria.
 
 Swagger at `/api-docs` is the executable reference for `/api/admin/**` APIs.
-The Markdown files below explain business rules, migration from older FE route
-names, and non-admin app behavior that is intentionally absent from Swagger.
+The remaining files in this folder cover separate historical features; they are
+not required to share this consolidated handoff.
 
 ## Current status
-
-- [Chatroom reply APIs and bounded original-message navigation](CHATROOM_REPLY_API_CHANGES.md)
 
 | Scope | Status | FE action |
 | --- | --- | --- |

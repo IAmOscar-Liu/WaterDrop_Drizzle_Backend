@@ -391,6 +391,71 @@ export async function getProductWithSellerById(productId: string, userId: string
   return withProductVariantAggregates(withCollection);
 }
 
+export type ProductMultipartRequest = {
+  key: string; path: string; fingerprint: string; replayed?: boolean;
+};
+
+function checkMultipartRequest(row: typeof schema.idempotencyKeyTable.$inferSelect, request: ProductMultipartRequest) {
+  if (row.requestPath !== request.path || (row.requestData as { fingerprint?: string }).fingerprint !== request.fingerprint) {
+    throw new CustomError("Idempotency-Key was used for a different product request", 409, "IDEMPOTENCY_KEY_CONFLICT");
+  }
+  const id = (row.responseData as { productId?: string } | null)?.productId;
+  if (row.status !== "completed" || !id) throw new CustomError("Product request is still processing", 409, "IDEMPOTENCY_IN_PROGRESS");
+  return id;
+}
+
+async function productMutationResult(reader: ProductQueryDatabase, id: string, includeAdvertisements: boolean) {
+  const product = await reader.query.productTable.findFirst({ where: eq(schema.productTable.id, id), with: {
+    productsToCategories: { with: { category: true } },
+    variants: { orderBy: (variants, { asc }) => [asc(variants.sortOrder)] },
+  } });
+  if (!product) return product;
+  return withProductVariantAggregates(includeAdvertisements ? (await withCurrentAdvertisements([product], reader))[0] : product, "all");
+}
+
+async function claimProductMultipartRequest(tx: ProductQueryDatabase, request?: ProductMultipartRequest) {
+  if (!request) return null;
+  const inserted = await tx.insert(schema.idempotencyKeyTable).values({ key: request.key, requestPath: request.path,
+    requestData: { fingerprint: request.fingerprint } }).onConflictDoNothing().returning({ id: schema.idempotencyKeyTable.id });
+  const [row] = await tx.select().from(schema.idempotencyKeyTable).where(eq(schema.idempotencyKeyTable.key, request.key)).for("update");
+  // Our insert has no response yet. Completed rows belong to an earlier retry.
+  if (inserted.length && row.status === "started" && row.responseData === null) {
+    if (row.requestPath !== request.path || (row.requestData as { fingerprint?: string }).fingerprint !== request.fingerprint) {
+      throw new CustomError("Idempotency-Key conflict", 409, "IDEMPOTENCY_KEY_CONFLICT");
+    }
+    return null;
+  }
+  request.replayed = true;
+  return checkMultipartRequest(row, request);
+}
+
+async function completeProductMultipartRequest(tx: ProductQueryDatabase, request: ProductMultipartRequest | undefined, productId: string) {
+  if (request) await tx.update(schema.idempotencyKeyTable).set({ status: "completed", responseData: { productId } })
+    .where(eq(schema.idempotencyKeyTable.key, request.key));
+}
+
+export async function assertProductMultipartAccess(accountId: string, productId?: string, sellerId?: string) {
+  const actor = await getActiveAdminAccount(accountId);
+  if (actor.role === "employee") throw new CustomError("Employees cannot create or update products", 403);
+  if (productId) {
+    const product = await db.query.productTable.findFirst({ where: eq(schema.productTable.id, productId) });
+    if (!product) throw new CustomError("Product not found", 404);
+    if (product.deletedAt) throw new CustomError("A deleted product cannot be updated", 409);
+    if (actor.role === "seller" && product.sellerId !== actor.id) throw new CustomError("You cannot update another seller's product", 403);
+  }
+  if (actor.role === "seller" && sellerId && sellerId !== actor.id) throw new CustomError("A seller cannot transfer product ownership", 403);
+  if (!productId && !sellerId) throw new CustomError("sellerId is required", 400);
+  if (sellerId && (await getActiveAdminAccount(sellerId)).role !== "seller") throw new CustomError("sellerId must identify an active seller", 400);
+}
+
+export async function findProductMultipartReplay(request: ProductMultipartRequest, accountId: string) {
+  const row = await db.query.idempotencyKeyTable.findFirst({ where: eq(schema.idempotencyKeyTable.key, request.key) });
+  if (!row) return null;
+  const id = checkMultipartRequest(row, request);
+  await assertProductMultipartAccess(accountId, id);
+  return productMutationResult(db, id, request.path !== "product/create");
+}
+
 /**
  * Creates a new product and associates it with given categories.
  * @param productData The data for the new product.
@@ -402,6 +467,7 @@ export async function createProduct(
   categoryIds?: string[],
   variants?: ProductVariantWriteInput[],
   requesterId?: string,
+  multipartRequest?: ProductMultipartRequest,
 ) {
   if (Object.prototype.hasOwnProperty.call(productData, "refundWindowDays") || Object.prototype.hasOwnProperty.call(productData, "refundWindowHours")) {
     throw new CustomError("Set refundWindowHours on each variant instead", 400, "VALIDATION_FAILED");
@@ -435,6 +501,13 @@ export async function createProduct(
   }
 
   return db.transaction(async (tx) => {
+    const replayId = await claimProductMultipartRequest(tx, multipartRequest);
+    if (replayId) {
+      const product = await productMutationResult(tx, replayId, false);
+      const actor = requesterId ? await getActiveAdminAccount(requesterId) : null;
+      if (actor?.role === "seller" && product?.sellerId !== actor.id) throw new CustomError("Product access changed", 403);
+      return product;
+    }
     const variantInputs = variants ?? [];
     validateProductVariantMode(variantInputs);
     const variantValues = variantInputs.map((variant) =>
@@ -468,21 +541,9 @@ export async function createProduct(
     }
 
     // 3. Return the full product with relations for confirmation
-    return tx.query.productTable.findFirst({
-      where: eq(schema.productTable.id, newProduct.id),
-      with: {
-        productsToCategories: {
-          with: {
-            category: true,
-          },
-        },
-        variants: {
-          orderBy: (variants, { asc }) => [asc(variants.sortOrder)],
-        },
-      },
-    }).then((product) =>
-      product ? withProductVariantAggregates(product, "all") : product,
-    );
+    const product = await productMutationResult(tx, newProduct.id, false);
+    await completeProductMultipartRequest(tx, multipartRequest, newProduct.id);
+    return product;
   });
 }
 
@@ -499,6 +560,7 @@ export async function updateProduct(
   categoryIds?: string[],
   variants?: ProductVariantWriteInput[],
   requesterId?: string,
+  multipartRequest?: ProductMultipartRequest,
 ) {
   if (Object.prototype.hasOwnProperty.call(productData, "refundWindowDays") || Object.prototype.hasOwnProperty.call(productData, "refundWindowHours")) {
     throw new CustomError("Set refundWindowHours on each variant instead", 400, "VALIDATION_FAILED");
@@ -547,6 +609,8 @@ export async function updateProduct(
     ) {
       throw new CustomError("A seller cannot transfer product ownership", 403);
     }
+    const replayId = await claimProductMultipartRequest(tx, multipartRequest);
+    if (replayId) return productMutationResult(tx, replayId, true);
     // 1. Update the product itself
     const [updatedProduct] = await tx
       .update(schema.productTable)
@@ -665,21 +729,9 @@ export async function updateProduct(
 
     // 3. Return the fully updated product with its relations
     // We re-fetch it to get the latest state including the new category relations.
-    return tx.query.productTable.findFirst({
-      where: eq(schema.productTable.id, productId),
-      with: {
-        productsToCategories: {
-          with: {
-            category: true,
-          },
-        },
-        variants: {
-          orderBy: (variants, { asc }) => [asc(variants.sortOrder)],
-        },
-      },
-    }).then(async (product) =>
-      product ? withProductVariantAggregates((await withCurrentAdvertisements([product], tx))[0], "all") : product,
-    );
+    const product = await productMutationResult(tx, productId, true);
+    await completeProductMultipartRequest(tx, multipartRequest, productId);
+    return product;
   });
 }
 

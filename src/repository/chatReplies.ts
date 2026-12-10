@@ -2,6 +2,7 @@ import { inArray } from "drizzle-orm";
 import * as schema from "../db/schema";
 import db from "../lib/initDB";
 import type { ChatTx } from "./chatroomSync";
+import { isDeletedChatMessage } from "../lib/chatMessageState";
 
 export type ChatReplyQuote = {
   id: string;
@@ -10,7 +11,20 @@ export type ChatReplyQuote = {
   attachmentCount: number;
   attachmentKind: "image" | "video" | "file" | null;
   available: boolean;
+  isDeleted?: boolean;
+  version?: number;
 };
+
+export function chatMessageReplyQuote(target: Pick<schema.ChatMessage, "id" | "senderType" | "content" | "version" | "deletedAt"> & { attachments: { mimeType: string | null }[] }): ChatReplyQuote {
+  if (isDeletedChatMessage(target)) return { id: target.id, senderType: null, contentPreview: "", attachmentCount: 0,
+    attachmentKind: null, available: false, isDeleted: true, version: target.version };
+  const mime = target.attachments[0]?.mimeType ?? "";
+  return { id: target.id, senderType: target.senderType,
+    contentPreview: Array.from(target.content ?? "").slice(0, 200).join(""),
+    attachmentCount: target.attachments.length,
+    attachmentKind: !target.attachments.length ? null : mime.startsWith("image/") ? "image" : mime.startsWith("video/") ? "video" : "file",
+    available: true, isDeleted: false, version: target.version };
+}
 
 // One batch per result set, never recurse into the quoted message's own reply.
 export async function attachReplyQuotes<T extends schema.ChatMessage>(
@@ -43,27 +57,12 @@ export async function attachReplyQuotes<T extends schema.ChatMessage>(
           attachmentCount: 0,
           attachmentKind: null,
           available: false,
+          isDeleted: false,
         },
       };
-    const mime = target.attachments[0]?.mimeType ?? "";
     return {
       ...message,
-      replyTo: {
-        id,
-        senderType: target.senderType,
-        contentPreview: Array.from(target.content ?? "")
-          .slice(0, 200)
-          .join(""),
-        attachmentCount: target.attachments.length,
-        attachmentKind: !target.attachments.length
-          ? null
-          : mime.startsWith("image/")
-            ? "image"
-            : mime.startsWith("video/")
-              ? "video"
-              : "file",
-        available: true,
-      },
+      replyTo: chatMessageReplyQuote(target),
     };
   });
 }

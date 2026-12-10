@@ -92,3 +92,10 @@ export const accountValidation = {
     parentId: uuid,
   }),
 };
+
+// Files supply the avatar; reject competing URL fields and unknown multipart fields.
+export const accountMultipartValidation = {
+  register: accountValidation.registerBody.strict(),
+  subAccount: accountValidation.subAccountCreateBody.strict(),
+  update: z.object({ ...accountValidation.updateBody.shape, avatarUrl: z.never().optional(), avatar_url: z.never().optional() }).strict(),
+};

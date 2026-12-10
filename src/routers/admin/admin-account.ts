@@ -1,3 +1,5 @@
+import { accountMultipart } from "../../middleware/admin/accountMultipart";
+import { accountMultipartValidation } from "../../middleware/admin/account";
 import { Router } from "express";
 import AccountController from "../../controller/account";
 import isAuth, { isAccountAuthenticated } from "../../middleware/isAuth";
@@ -575,6 +577,22 @@ router.post("/reset-password", validateZod({ body: adminValidation.account.reset
  *     requestBody:
  *       required: true
  *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             additionalProperties: false
+ *             required: [payload, files]
+ *             properties:
+ *               payload:
+ *                 type: string
+ *                 maxLength: 65536
+ *                 description: 'JSON string with email/password and optional name, realName, phone, address. Supply all three profile fields together. No avatar URL or caller-selected account ID.'
+ *               files:
+ *                 type: array
+ *                 minItems: 1
+ *                 maxItems: 1
+ *                 items: { type: string, format: binary }
+ *                 description: One image avatar, maximum 10 MiB. Content is validated. Stored at images/account/<accountId>/<uuid>.<detected-extension>. Replacing an avatar retains the earlier R2 object.
  *         application/json:
  *           schema:
  *             type: object
@@ -604,6 +622,7 @@ router.post("/reset-password", validateZod({ body: adminValidation.account.reset
  *                 type: string
  *                 example: "123 Main St, Anytown, USA"
  *     responses:
+ *       '413': { description: Avatar exceeds 10 MiB or payload exceeds 64 KiB. }
  *       '200':
  *         description: Account created successfully. Returns user info and an access token. A random opaque refresh token is set in an HTTP-only cookie; every use consumes and replaces it. The session expires 30 days after login.
  *         content:
@@ -625,6 +644,7 @@ router.post("/reset-password", validateZod({ body: adminValidation.account.reset
  */
 router.post(
   "/register",
+  accountMultipart(accountMultipartValidation.register),
   validateZod({ body: adminValidation.account.registerBody }),
   AccountController.register,
 );
@@ -799,6 +819,22 @@ router.get("/me", isAccountAuthenticated, AccountController.getCurrentUser);
  *     requestBody:
  *       required: true
  *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             additionalProperties: false
+ *             required: [payload, files]
+ *             properties:
+ *               payload:
+ *                 type: string
+ *                 maxLength: 65536
+ *                 description: 'JSON string with required id and optional name, realName, phone, email, address, companyInfo, role, status. Avatar-only payload is {"id":"<accountId>"}. Omitted fields stay unchanged. No avatarUrl/avatar_url with files. Same self/admin permissions as JSON; only admins may change role/status.'
+ *               files:
+ *                 type: array
+ *                 minItems: 1
+ *                 maxItems: 1
+ *                 items: { type: string, format: binary }
+ *                 description: One image avatar, maximum 10 MiB. Content is validated. Stored at images/account/<accountId>/<uuid>.<detected-extension>. Replacing an avatar retains the earlier R2 object.
  *         application/json:
  *           schema:
  *             type: object
@@ -843,6 +879,7 @@ router.get("/me", isAccountAuthenticated, AccountController.getCurrentUser);
  *                 description: The status of the account.
  *                 example: "inactive"
  *     responses:
+ *       '413': { description: Avatar exceeds 10 MiB or payload exceeds 64 KiB. }
  *       '200':
  *         description: Account updated successfully.
  *         content:
@@ -863,7 +900,9 @@ router.get("/me", isAccountAuthenticated, AccountController.getCurrentUser);
 router.put(
   "/update",
   isAuth,
-  validateZod({ body: adminValidation.account.updateBody }),
+  accountMultipart(accountMultipartValidation.update),
+  (req, res, next) => req.is("multipart/form-data") ? next()
+    : validateZod({ body: adminValidation.account.updateBody })(req, res, next),
   AccountController.updateAccount,
 );
 
@@ -1039,6 +1078,22 @@ router.get(
  *     requestBody:
  *       required: true
  *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             additionalProperties: false
+ *             required: [payload, files]
+ *             properties:
+ *               payload:
+ *                 type: string
+ *                 maxLength: 65536
+ *                 description: 'JSON string with name, realName, email, password, phone and optional address/parentId. Only sellers or platform admins; admins must supply a seller parentId.'
+ *               files:
+ *                 type: array
+ *                 minItems: 1
+ *                 maxItems: 1
+ *                 items: { type: string, format: binary }
+ *                 description: One image avatar, maximum 10 MiB. Content is validated. Stored at images/account/<accountId>/<uuid>.<detected-extension>. Replacing an avatar retains the earlier R2 object.
  *         application/json:
  *           schema:
  *             type: object
@@ -1052,6 +1107,7 @@ router.get(
  *               phone: { type: string, example: "0912345678" }
  *               address: { type: string }
  *     responses:
+ *       '413': { description: Avatar exceeds 10 MiB or payload exceeds 64 KiB. }
  *       '200': { description: Employee and wallet created. }
  *       '403': { description: Employee caller or cross-seller request. }
  *       '409': { description: Email already exists. }
@@ -1059,6 +1115,7 @@ router.get(
 router.post(
   "/sub-account",
   isAuth,
+  accountMultipart(accountMultipartValidation.subAccount),
   validateZod({ body: adminValidation.account.subAccountCreateBody }),
   AccountController.createSubAccount,
 );

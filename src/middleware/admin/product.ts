@@ -29,8 +29,7 @@ const productVariantCreateBody = z.object({
   metadata: jsonObject.optional().nullable(),
 });
 
-const productVariantUpdateBody = z
-  .object({
+const productVariantUpdateFields = z.object({
     id: uuid.optional(),
     name: variantName,
     sku: z.string().optional().nullable(),
@@ -43,7 +42,9 @@ const productVariantUpdateBody = z
     sortOrder: z.coerce.number().int().min(0).optional(),
     status: productStatus.optional(),
     metadata: jsonObject.optional().nullable(),
-  })
+  });
+
+const productVariantUpdateBody = productVariantUpdateFields
   .refine(
     (variant) =>
       variant.id ||
@@ -93,7 +94,29 @@ function isValidVariantMode(
   return isSimpleMode || isVariantMode;
 }
 
+export const productImageInput = z.union([
+  z.string().url().max(4096).refine((value) => /^https?:\/\//i.test(value), "Use an HTTP(S) image URL"),
+  z.object({ fileId: uuid.transform((id) => id.toLowerCase()) }).strict(),
+]);
+const multipartImages = z.array(productImageInput).optional().nullable();
+const multipartFileIds = z.array(uuid.transform((id) => id.toLowerCase())).min(1).max(20)
+  .refine((ids) => new Set(ids).size === ids.length, "fileIds must be unique");
+const multipartProductFields = productWriteBody.extend({
+  avatar: productImageInput.optional().nullable(), images: multipartImages,
+  fileIds: multipartFileIds,
+  variants: z.array(productVariantUpdateFields.extend({ images: multipartImages }).strict().refine(
+    (variant) => variant.id || (variant.price !== undefined && variant.optionValues !== undefined && variant.stock !== undefined),
+    "New variants require price, optionValues, and stock",
+  )).optional(),
+}).strict();
+
 export const productValidation = {
+  multipartCreateBody: multipartProductFields.extend({
+    sellerId: uuid, name: nonEmptyString, description: nonEmptyString,
+    variants: z.array(productVariantCreateBody.extend({ images: multipartImages }).strict()).min(1),
+  }).refine((body) => isValidVariantMode(body.variants), "Use exactly one active unnamed default variant, or at least two active named variants"),
+  multipartUpdateBody: multipartProductFields.refine((body) => Object.keys(body).some((key) => key !== "fileIds"), "At least one product field is required"),
+  multipartHeaders: z.object({ "idempotency-key": uuid.transform((id) => id.toLowerCase()) }),
   categoryCreateBody: z.object({
     name: nonEmptyString,
   }),

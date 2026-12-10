@@ -2,7 +2,8 @@
 
 ## API and frontend integration
 
-- [Chatroom replies: seller/admin FE contract](api/FE-confirmation/CHATROOM_REPLY_API_CHANGES.md)
+- [Recent FE API changes: simple developer guide](api/FE-confirmation/FE_API_GUIDE.md)
+- [Recent FE API changes: complete AI implementation reference](api/FE-confirmation/FE_API_IMPLEMENTATION_REFERENCE.md)
 
 - [FE confirmation package](api/FE-confirmation/README.md)
 - [Backend API specification](api/API_SPEC.md)

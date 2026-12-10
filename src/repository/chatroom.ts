@@ -1,4 +1,4 @@
-import { attachReplyQuotes } from "./chatReplies";
+import { attachReplyQuotes, chatMessageReplyQuote } from "./chatReplies";
 import { createHash } from "node:crypto";
 import { visibleChatOrder } from "../lib/chatOrder";
 import { findReusableProductChatroom } from "./orderChatroom";
@@ -21,6 +21,7 @@ import db from "../lib/initDB";
 import { CustomError } from "../lib/error";
 import { resolveAdminSellerScope } from "./adminScope";
 import { minimumVariantPrice } from "./utils/product";
+import { chatMessageMutationWindowMinutes, isDeletedChatMessage } from "../lib/chatMessageState";
 import { compactConditions, getPagination, getTotalPages } from "./utils/query";
 
 function legacyChatRoom<T extends { version: number; accessVersion: number }>(room: T) {
@@ -31,6 +32,91 @@ function legacyChatRoom<T extends { version: number; accessVersion: number }>(ro
 function legacyChatMessage<T extends { version: number; clientMessageId: string | null; senderIdentity?: string | null; requestFingerprint?: string | null }>(message: T) {
   const { version, clientMessageId, senderIdentity, requestFingerprint, ...legacy } = message;
   return legacy;
+}
+
+export async function mutateChatMessage(input: {
+  actor: ChatroomActor;
+  chatRoomId: string;
+  messageId: string;
+  remove: boolean;
+  content?: string | null;
+  expectedVersion?: number;
+}) {
+  const access = await resolveChatroomAccess(input.actor);
+  return db.transaction(async (tx) => {
+    const userId = await lockRoomFeed(tx, input.chatRoomId);
+    const [room] = await tx.select().from(schema.chatRoomTable)
+      .where(and(accessibleRoomCondition(input.chatRoomId, access), eq(schema.chatRoomTable.userId, userId))).for("update");
+    if (!room) throw new CustomError("Chat room is unavailable", 404);
+    const [message] = await tx.select().from(schema.chatMessageTable)
+      .where(and(eq(schema.chatMessageTable.id, input.messageId), eq(schema.chatMessageTable.chatRoomId, room.id))).for("update");
+    if (!message) throw new CustomError("Message is unavailable", 404);
+    const identity = `${input.actor.kind}:${input.actor.id}`;
+    // Old app rows can safely be attributed to the room's one user. A shared
+    // seller/admin role alone is never enough to attribute an old account row.
+    const ownsMessage = message.senderIdentity === identity ||
+      (!message.senderIdentity && input.actor.kind === "user" && message.senderType === "user" && room.userId === input.actor.id);
+    if (!ownsMessage) throw new CustomError("You can only change your own messages", 403, "CHAT_MESSAGE_NOT_OWNER");
+    const windowMinutes = chatMessageMutationWindowMinutes();
+    const [clock] = await tx.select({ now: sql<Date>`clock_timestamp()`, ageMs: sql<number>`extract(epoch from (clock_timestamp() - ${schema.chatMessageTable.createdAt})) * 1000` })
+      .from(schema.chatMessageTable).where(eq(schema.chatMessageTable.id, message.id));
+    if (windowMinutes !== null && (Number(clock.ageMs) < 0 || Number(clock.ageMs) >= windowMinutes * 60_000)) {
+      throw new CustomError("The configured message update/delete window has expired", 403, "CHAT_MESSAGE_WINDOW_EXPIRED");
+    }
+    const attachments = await tx.query.chatMessageAttachmentTable.findMany({ where: eq(schema.chatMessageAttachmentTable.chatMessageId, message.id) });
+    if (isDeletedChatMessage(message)) {
+      if (!input.remove) throw new CustomError("Deleted messages cannot be edited", 409, "CHAT_MESSAGE_DELETED");
+      return canonicalChatMessage({ ...message, attachments, replyTo: null });
+    }
+    if (input.expectedVersion !== undefined && input.expectedVersion !== message.version) {
+      throw new CustomError("Message changed; refresh before trying again", 409, "CHAT_MESSAGE_VERSION_CONFLICT");
+    }
+    const content = input.remove ? null : input.content ?? null;
+    if (!input.remove && !content?.trim() && !attachments.length) {
+      throw new CustomError("Text or attachments are required", 400);
+    }
+    const now = new Date(clock.now);
+    await tx.update(schema.chatMessageTable).set({ version: sql`${schema.chatMessageTable.version} + 1`, updatedAt: now,
+      ...(input.remove ? { deletedAt: now, isRead: true } : { content, editedAt: now }) })
+      .where(eq(schema.chatMessageTable.id, message.id));
+    const canonical = canonicalChatMessage((await attachReplyQuotes(tx, [(await tx.query.chatMessageTable.findFirst({
+      where: eq(schema.chatMessageTable.id, message.id), with: { attachments: true },
+    }))!]))[0]);
+    // Preserve sequence/type while removing stale content from retained events.
+    // A client behind the live cursor can upsert the current row without a reset.
+    const quote = chatMessageReplyQuote(canonical);
+    const patchMessage = (value: unknown) => {
+      if (!value || typeof value !== "object") return value;
+      const row = value as Record<string, any>;
+      if (row.id === message.id) return canonical;
+      return row.replyTo?.id === message.id ? { ...row, replyTo: quote } : row;
+    };
+    for (const table of [schema.chatFeedEventTable, schema.adminChatFeedEventTable]) {
+      const events = await tx.select().from(table)
+        .where(and(eq(table.chatRoomId, room.id), sql`(
+          ${table.payload} #>> '{message,id}' = ${message.id}
+          or ${table.payload} #>> '{message,replyTo,id}' = ${message.id}
+          or ${table.payload} #>> '{room,lastMessage,id}' = ${message.id}
+          or ${table.payload} #>> '{room,lastMessage,replyTo,id}' = ${message.id}
+          or ${table.payload} #>> '{changedMessage,id}' = ${message.id}
+          or ${table.payload} #>> '{changedMessage,replyTo,id}' = ${message.id}
+        )`));
+      for (const event of events) {
+        const payload = event.payload as Record<string, any>;
+        const patched = { ...payload,
+          ...(payload.message ? { message: patchMessage(payload.message) } : {}),
+          ...(payload.changedMessage ? { changedMessage: patchMessage(payload.changedMessage) } : {}),
+          ...(payload.room?.lastMessage ? { room: { ...payload.room, lastMessage: patchMessage(payload.room.lastMessage) } } : {}),
+        };
+        const ownerCondition = "scope" in event
+          ? eq(schema.adminChatFeedEventTable.scope, event.scope)
+          : eq(schema.chatFeedEventTable.userId, event.userId);
+        await tx.update(table).set({ payload: patched }).where(and(ownerCondition, eq(table.sequence, event.sequence)));
+      }
+    }
+    await publishChatRoom(tx, room.id, canonical);
+    return canonical;
+  });
 }
 
 export type ChatroomActor =
@@ -67,6 +153,16 @@ function accessibleRoomCondition(chatRoomId: string, access: ChatroomAccess) {
     eq(schema.chatRoomTable.status, "active"),
     access.condition,
   );
+}
+
+export async function assertChatroomUploadAccess(chatRoomId: string, actor: ChatroomActor, senderType?: schema.ChatMessage["senderType"]) {
+  const access = await resolveChatroomAccess(actor);
+  if (senderType) requireActorRole(senderType, access);
+  const room = await db.query.chatRoomTable.findFirst({
+    columns: { id: true },
+    where: accessibleRoomCondition(chatRoomId, access),
+  });
+  if (!room) throw new CustomError("Chat room is unavailable", 404);
 }
 
 function requireActorRole(role: schema.ChatMessage["senderType"], access: ChatroomAccess) {
@@ -342,6 +438,8 @@ export async function getChatRoomById(chatRoomId: string, actor: ChatroomActor) 
  * @returns The newly created chat message.
  */
 type SendChatMessageInput = {
+  // Internal multipart fingerprint includes file bytes, independent of upload URLs.
+  requestFingerprint?: string;
   clientMessageId?: string;
   chatRoomId: string;
   senderType: schema.ChatMessage["senderType"];
@@ -367,6 +465,23 @@ export async function sendSyncChatMessage(input: SendChatMessageInput & { actor:
   return writeChatMessage(input, access, `${input.actor.kind}:${input.actor.id}`);
 }
 
+export async function findChatMessageRetry(input: {
+  actor: ChatroomActor; chatRoomId: string; clientMessageId: string; requestFingerprint: string;
+}) {
+  await assertChatroomUploadAccess(input.chatRoomId, input.actor);
+  const existing = await db.query.chatMessageTable.findFirst({
+    where: and(eq(schema.chatMessageTable.chatRoomId, input.chatRoomId),
+      eq(schema.chatMessageTable.senderIdentity, `${input.actor.kind}:${input.actor.id}`),
+      eq(schema.chatMessageTable.clientMessageId, input.clientMessageId)),
+    with: { attachments: true },
+  });
+  if (!existing) return null;
+  if (existing.requestFingerprint !== input.requestFingerprint) {
+    throw new CustomError("clientMessageId was already used for different content or attachments", 409, "CLIENT_MESSAGE_ID_CONFLICT");
+  }
+  return canonicalChatMessage((await attachReplyQuotes(db, [existing]))[0]);
+}
+
 export async function sendAdminSyncChatMessage(input: Omit<SendChatMessageInput, "senderType"> & { actor: ChatroomActor; senderType?: "admin" | "seller" }) {
   if (input.actor.kind !== "account") throw new CustomError("Admin chat synchronization requires an account", 403);
   const access = await resolveChatroomAccess(input.actor);
@@ -380,7 +495,7 @@ export async function sendSystemChatMessage(input: SendChatMessageInput) {
 }
 
 async function writeChatMessage(
-  { chatRoomId, content, attachments, clientMessageId, replyToMessageId }: SendChatMessageInput,
+  { chatRoomId, content, attachments, clientMessageId, replyToMessageId, requestFingerprint: multipartFingerprint }: SendChatMessageInput,
   access: ChatroomAccess,
   senderIdentity: string,
 ) {
@@ -389,7 +504,7 @@ async function writeChatMessage(
   const canonicalAttachments = (attachments ?? []).map((a) => ({
     url: a.url, name: a.name ?? null, mimeType: a.mimeType ?? null, size: a.size ?? null,
   }));
-  const requestFingerprint = createHash("sha256").update(JSON.stringify({ content: content ?? null, attachments: canonicalAttachments, ...(replyToMessageId ? { replyToMessageId } : {}) })).digest("hex");
+  const requestFingerprint = multipartFingerprint ?? createHash("sha256").update(JSON.stringify({ content: content ?? null, attachments: canonicalAttachments, ...(replyToMessageId ? { replyToMessageId } : {}) })).digest("hex");
   return db.transaction(async (tx) => {
     if (!content && canonicalAttachments.length === 0) throw new CustomError("Content and attachments cannot both be null", 400);
     const userId = await lockRoomFeed(tx, chatRoomId);
@@ -407,13 +522,13 @@ async function writeChatMessage(
       }
     }
     if (replyToMessageId) {
-      const target = await tx.query.chatMessageTable.findFirst({ columns: { id: true }, where: and(eq(schema.chatMessageTable.id, replyToMessageId), eq(schema.chatMessageTable.chatRoomId, chatRoomId)) });
-      if (!target) throw new CustomError("Reply target unavailable", 404, "CHAT_REPLY_TARGET_UNAVAILABLE");
+      const target = await tx.query.chatMessageTable.findFirst({ where: and(eq(schema.chatMessageTable.id, replyToMessageId), eq(schema.chatMessageTable.chatRoomId, chatRoomId)), with: { attachments: true } });
+      if (!target || isDeletedChatMessage(target)) throw new CustomError("Reply target unavailable", 404, "CHAT_REPLY_TARGET_UNAVAILABLE");
     }
     const [message] = await tx.insert(schema.chatMessageTable).values({ chatRoomId, senderType, content, replyToMessageId: replyToMessageId ?? null, clientMessageId, senderIdentity, requestFingerprint }).returning();
     if (canonicalAttachments.length) await tx.insert(schema.chatMessageAttachmentTable).values(canonicalAttachments.map((a) => ({ ...a, chatMessageId: message.id })));
     const changed = await tx.update(schema.chatMessageTable)
-      .set({ isRead: true, version: sql`${schema.chatMessageTable.version} + 1`, updatedAt: new Date() })
+      .set({ isRead: true, version: sql`${schema.chatMessageTable.version} + 1`, updatedAt: sql`${schema.chatMessageTable.updatedAt}` })
       .where(and(eq(schema.chatMessageTable.chatRoomId, chatRoomId), unreadSenderCondition(senderType), eq(schema.chatMessageTable.isRead, false))).returning();
     const canonical = canonicalChatMessage((await attachReplyQuotes(tx, [(await tx.query.chatMessageTable.findFirst({ where: eq(schema.chatMessageTable.id, message.id), with: { attachments: true } }))!]))[0]);
     await appendChatEvent(tx, room, "message.created", { message: canonical });
@@ -736,7 +851,7 @@ async function writeMessagesAsRead(
       .where(and(accessibleRoomCondition(chatRoomId, access), eq(schema.chatRoomTable.userId, userId))).for("update");
     if (!room) throw new CustomError("Chat room not found or not active", 404);
     const messages = await tx.update(schema.chatMessageTable)
-      .set({ isRead: true, version: sql`${schema.chatMessageTable.version} + 1`, updatedAt: new Date() })
+      .set({ isRead: true, version: sql`${schema.chatMessageTable.version} + 1`, updatedAt: sql`${schema.chatMessageTable.updatedAt}` })
       .where(and(eq(schema.chatMessageTable.chatRoomId, chatRoomId), unreadSenderCondition(access.senderType), eq(schema.chatMessageTable.isRead, false)))
       .returning();
     if (messages.length) {

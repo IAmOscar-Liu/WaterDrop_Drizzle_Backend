@@ -1,3 +1,6 @@
+import sendAttachments from "../controller/chatMultipart";
+import { uploadChatAttachments } from "../middleware/chatMultipart";
+import messageMutationController from "../controller/chatMessageMutation";
 import { Router } from "express";
 import ChatroomSyncController from "../controller/chatroomSync";
 import chatroomSyncRouter from "./chatroomSync";
@@ -7,6 +10,10 @@ import { chatroomValidation } from "../middleware/chatroom";
 import validateZod from "../middleware/validateZod";
 
 const router = Router();
+router.post("/message/:chatRoomId/attachments", isAuth, validateZod({ params: chatroomValidation.chatRoomIdParams }), uploadChatAttachments, sendAttachments);
+router.patch("/message/:chatRoomId/:messageId", isAuth, validateZod({ params: chatroomValidation.mutation.params, body: chatroomValidation.mutation.editBody }), messageMutationController.edit);
+router.delete("/message/:chatRoomId/:messageId", isAuth, validateZod({ params: chatroomValidation.mutation.params, body: chatroomValidation.mutation.deleteBody }), messageMutationController.remove);
+
 
 router.get("/events", isAuth, ChatroomSyncController.events);
 router.use("/sync", chatroomSyncRouter);
@@ -97,8 +104,14 @@ router.use("/sync", chatroomSyncRouter);
  *           type: boolean
  *         attachments:
  *           type: array
+ *           description: Images, videos or documents uploaded with /api/file/document/upload. Document attachment objects contain url, name, mimeType and size in bytes.
  *           items:
  *             type: object
+ *             properties:
+ *               url: { type: string, format: uri }
+ *               name: { type: string, nullable: true }
+ *               mimeType: { type: string, nullable: true }
+ *               size: { type: number, minimum: 0, nullable: true }
  *         createdAt:
  *           type: string
  *           format: date-time

@@ -1,3 +1,6 @@
+import writeProductMultipart from "../../controller/productMultipart";
+import { createMultipartUpload } from "../../middleware/multipart";
+import { validateProductMultipartKey } from "../../middleware/admin/productMultipart";
 import { Router } from "express";
 import ProductController from "../../controller/product";
 import isAuth from "../../middleware/isAuth";
@@ -6,6 +9,13 @@ import validateZod from "../../middleware/validateZod";
 import { adminValidation } from "../../middleware/admin";
 
 const router = Router();
+router.post("/create-with-images", isAuth, validateProductMultipartKey,
+  createMultipartUpload({ schema: adminValidation.product.multipartCreateBody, maxFiles: 20,
+    fileBytes: 10 * 1024 * 1024, totalBytes: 50 * 1024 * 1024, payloadBytes: 1024 * 1024, requestBytes: 50 * 1024 * 1024 }), writeProductMultipart);
+router.put("/:id/with-images", isAuth, validateZod({ params: adminValidation.product.idParams }), validateProductMultipartKey,
+  createMultipartUpload({ schema: adminValidation.product.multipartUpdateBody, maxFiles: 20,
+    fileBytes: 10 * 1024 * 1024, totalBytes: 50 * 1024 * 1024, payloadBytes: 1024 * 1024, requestBytes: 50 * 1024 * 1024 }), writeProductMultipart);
+
 /**
  * @swagger
  * tags:
@@ -794,3 +804,180 @@ router.get(
 );
 
 export default router;
+
+/**
+ * @swagger
+ * components:
+ *   schemas:
+ *     ProductImageInput:
+ *       description: Existing HTTP(S) URL, or a reference to one fileIds entry. A file may be reused in multiple image positions.
+ *       oneOf:
+ *         - type: string
+ *           format: uri
+ *         - type: object
+ *           additionalProperties: false
+ *           required: [fileId]
+ *           properties:
+ *             fileId: { type: string, format: uuid }
+ *     ProductMultipartVariant:
+ *       type: object
+ *       additionalProperties: false
+ *       properties:
+ *         id: { type: string, format: uuid, description: Update only. Omit when adding a new variant. }
+ *         name: { type: string, nullable: true }
+ *         sku: { type: string, nullable: true }
+ *         price: { type: number, minimum: 0 }
+ *         stock: { type: integer, minimum: 0 }
+ *         refundWindowHours: { type: integer, minimum: 0, maximum: 87600000, nullable: true }
+ *         images:
+ *           type: array
+ *           nullable: true
+ *           items: { $ref: '#/components/schemas/ProductImageInput' }
+ *         optionValues: { type: object, additionalProperties: true }
+ *         sortOrder: { type: integer, minimum: 0 }
+ *         status: { type: string, enum: [active, inactive] }
+ *         metadata: { type: object, nullable: true, additionalProperties: true }
+ *     ProductMultipartPayload:
+ *       type: object
+ *       additionalProperties: false
+ *       required: [fileIds]
+ *       description: >-
+ *         Serialize this object as the payload text field. Create additionally requires sellerId,
+ *         name, description and at least one valid variant; every created variant requires price/stock
+ *         and defaults optionValues to {}. Use one active unnamed default variant or at least two
+ *         active named variants. Update requires at least one product field in addition to fileIds;
+ *         new variants require price/stock/optionValues. Existing business rules still apply.
+ *       properties:
+ *         fileIds:
+ *           type: array
+ *           minItems: 1
+ *           maxItems: 20
+ *           uniqueItems: true
+ *           items: { type: string, format: uuid }
+ *           description: Maps one-to-one to files parts in order. Every ID must be referenced by avatar or product/variant images.
+ *         sellerId: { type: string, format: uuid }
+ *         name: { type: string, minLength: 1 }
+ *         description: { type: string, minLength: 1 }
+ *         avatar:
+ *           nullable: true
+ *           allOf: [{ $ref: '#/components/schemas/ProductImageInput' }]
+ *         images:
+ *           type: array
+ *           nullable: true
+ *           items: { $ref: '#/components/schemas/ProductImageInput' }
+ *         type: { type: string, enum: [normal, refrigeration, virtual] }
+ *         status: { type: string, enum: [active, inactive] }
+ *         allowHomeDelivery: { type: boolean }
+ *         categoryIds:
+ *           type: array
+ *           items: { type: string, format: uuid }
+ *         metadata: { type: object, nullable: true, additionalProperties: true }
+ *         variants:
+ *           type: array
+ *           items: { $ref: '#/components/schemas/ProductMultipartVariant' }
+ * /api/admin/product/create-with-images:
+ *   post:
+ *     tags: [Product]
+ *     summary: Create a product with batched image uploads
+ *     description: >-
+ *       Seller (own sellerId) or platform admin only; employees are rejected. Supply one JSON payload
+ *       field and 1–20 files parts. Limits are 10 MiB/image, 50 MiB for the entire HTTP body and 1 MiB
+ *       for payload. File signatures are validated. Generate the product ID before uploading directly
+ *       to images/product/<id>/<uuid>.<extension>; no form_uuid/tmp/copy step. All files must be referenced.
+ *       Retain Idempotency-Key and identical logical payload/files on retry. Concurrent identical requests
+ *       create one product; changed inputs conflict. Retry records share IDEMPOTENCY_KEY_RETENTION_DAYS
+ *       (default 3 days); start a new UUID for a new save. Existing JSON /create remains unchanged.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: header
+ *         name: Idempotency-Key
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             required: [payload, files]
+ *             properties:
+ *               payload:
+ *                 type: string
+ *                 description: JSON serialization of ProductMultipartPayload.
+ *               files:
+ *                 type: array
+ *                 minItems: 1
+ *                 maxItems: 20
+ *                 items: { type: string, format: binary }
+ *     responses:
+ *       '200':
+ *         description: Created product (or current product on retry), with final avatar/product/variant image URLs.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data: { $ref: '#/components/schemas/ProductWithRelations' }
+ *       '400': { description: Invalid JSON, mapping, image, UUID, business fields or file count. }
+ *       '401': { description: Authentication required. }
+ *       '403': { description: Employee or seller ownership violation. }
+ *       '409': { description: IDEMPOTENCY_KEY_CONFLICT or IDEMPOTENCY_IN_PROGRESS. }
+ *       '413': { description: Image, JSON payload or total request size exceeded. }
+ *       '415': { description: multipart/form-data required. }
+ * /api/admin/product/{id}/with-images:
+ *   put:
+ *     tags: [Product]
+ *     summary: Update a product and upload new images in one save
+ *     description: >-
+ *       Same multipart mapping, auth, Idempotency-Key and size limits as create-with-images. The product
+ *       must exist and not be soft-deleted. Up to 20 NEW files per request, with no total image-count cap
+ *       after the update. Existing URL strings are retained in requested order; new fileId references
+ *       resolve to images/product/<id>/ URLs. Omitted image/variant fields stay unchanged, [] clears that
+ *       image list and avatar=null clears the cover. Variants with id update existing rows; omitted
+ *       variants are retained. Physical R2 objects from earlier saves are retained when references are
+ *       removed. Existing JSON PUT /product/{id} remains available when no new files are uploaded.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *       - in: header
+ *         name: Idempotency-Key
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             required: [payload, files]
+ *             properties:
+ *               payload: { type: string, description: JSON serialization of ProductMultipartPayload. }
+ *               files:
+ *                 type: array
+ *                 minItems: 1
+ *                 maxItems: 20
+ *                 items: { type: string, format: binary }
+ *     responses:
+ *       '200':
+ *         description: Updated product with categories, variants and final image URLs.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data: { $ref: '#/components/schemas/ProductWithRelations' }
+ *       '400': { description: Invalid multipart data, file mapping or business rules. }
+ *       '401': { description: Authentication required. }
+ *       '403': { description: Employee or seller ownership violation. }
+ *       '404': { description: Product or variant unavailable. }
+ *       '409': { description: Product deleted, IDEMPOTENCY_KEY_CONFLICT or IDEMPOTENCY_IN_PROGRESS. }
+ *       '413': { description: Image, JSON payload or total request size exceeded. }
+ *       '415': { description: multipart/form-data required. }
+ */

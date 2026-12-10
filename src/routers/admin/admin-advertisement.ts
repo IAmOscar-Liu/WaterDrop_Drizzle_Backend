@@ -1,3 +1,6 @@
+import writeAdvertisementMultipart from "../../controller/advertisementMultipart";
+import { createMultipartUpload } from "../../middleware/multipart";
+import { validateAdvertisementMultipartKey } from "../../middleware/admin/advertisementMultipart";
 import { Router } from "express";
 import AdvertisementController from "../../controller/advertisement";
 import isAuth from "../../middleware/isAuth";
@@ -6,6 +9,15 @@ import validateZod from "../../middleware/validateZod";
 import { adminValidation } from "../../middleware/admin";
 
 const router = Router();
+router.post("/create-with-video", isAuth, validateAdvertisementMultipartKey,
+  createMultipartUpload({ schema: adminValidation.advertisement.multipartCreateBody, maxFiles: 1,
+    fileBytes: 50 * 1024 * 1024, totalBytes: 50 * 1024 * 1024, requestBytes: 50 * 1024 * 1024,
+    payloadBytes: 64 * 1024 }), writeAdvertisementMultipart);
+router.put("/:id/with-video", isAuth, validateZod({ params: adminValidation.advertisement.idParams }), validateAdvertisementMultipartKey,
+  createMultipartUpload({ schema: adminValidation.advertisement.multipartUpdateBody, maxFiles: 1,
+    fileBytes: 50 * 1024 * 1024, totalBytes: 50 * 1024 * 1024, requestBytes: 50 * 1024 * 1024,
+    payloadBytes: 64 * 1024 }), writeAdvertisementMultipart);
+
 /**
  * @swagger
  * /api/admin/advertisement/status-counts:
@@ -2183,4 +2195,142 @@ export default router;
  *         description: Invalid batch, duplicate IDs or amount outside limits; no items processed.
  *       '401':
  *         description: Authentication required.
+ */
+
+/**
+ * @swagger
+ * components:
+ *   schemas:
+ *     AdvertisementMultipartCreatePayload:
+ *       type: object
+ *       additionalProperties: false
+ *       required: [productId, title]
+ *       properties:
+ *         productId: { type: string, format: uuid }
+ *         title: { type: string, minLength: 1 }
+ *         description: { type: string, nullable: true }
+ *     AdvertisementMultipartUpdatePayload:
+ *       type: object
+ *       additionalProperties: false
+ *       description: Empty object is valid for a video-only replacement. Omitted title/description stay unchanged; description=null clears it.
+ *       properties:
+ *         title: { type: string, minLength: 1 }
+ *         description: { type: string, nullable: true }
+ * /api/admin/advertisement/create-with-video:
+ *   post:
+ *     tags: [Advertisement]
+ *     summary: Create an advertisement with an uploaded video
+ *     description: >-
+ *       Only the product seller or a platform admin may create it; employees are rejected.
+ *       Exactly one video is required. Submit a JSON payload string (AdvertisementMultipartCreatePayload)
+ *       and one files part. The server generates the advertisement UUID before uploading directly to
+ *       videos/advertisement/<id>/<uuid>.<detectedExtension>, then commits the advertisement, default
+ *       paused/zero-balance stats and normal funding-account initialization in the existing transaction.
+ *       A product may have only one non-archived advertisement. Archive the current ad before creating
+ *       a replacement; replacementOfAdvertisementId is assigned by the server. This endpoint does not
+ *       fund, activate, withdraw, transfer or financially close advertisements. File signatures must
+ *       identify video content. Whole-request limit is 50 MiB including JSON/framing, payload limit is
+ *       64 KiB. No form_uuid, fileIds, temporary R2 folder or pre-uploaded video_url is accepted.
+ *       Retain the same Idempotency-Key and payload/video bytes on retries. Identical retries return
+ *       the current saved advertisement; changed inputs return IDEMPOTENCY_KEY_CONFLICT. Retry records
+ *       use IDEMPOTENCY_KEY_RETENTION_DAYS (default 3 days). The existing JSON create API is unchanged.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: header
+ *         name: Idempotency-Key
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             required: [payload, files]
+ *             properties:
+ *               payload:
+ *                 type: string
+ *                 description: JSON serialization of AdvertisementMultipartCreatePayload.
+ *                 example: '{"productId":"f716abef-4a76-4bf9-b946-6c6aa72c13f3","title":"新品介紹","description":"廣告影片"}'
+ *               files:
+ *                 type: array
+ *                 minItems: 1
+ *                 maxItems: 1
+ *                 items: { type: string, format: binary }
+ *     responses:
+ *       '200':
+ *         description: Advertisement row with final public video_url and lifecycle metadata; stats/financial relations are not nested in this response.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data: { $ref: '#/components/schemas/Advertisement' }
+ *       '400': { description: Invalid payload/UUID, missing or multiple files, or unsupported/damaged/non-video content. }
+ *       '401': { description: Authentication required. }
+ *       '403': { description: Employee or seller ownership violation. }
+ *       '404': { description: Product unavailable. }
+ *       '409': { description: Current non-archived advertisement exists, IDEMPOTENCY_KEY_CONFLICT or IDEMPOTENCY_IN_PROGRESS. }
+ *       '413': { description: Whole request exceeds 50 MiB or JSON payload exceeds 64 KiB. }
+ *       '415': { description: multipart/form-data required. }
+ * /api/admin/advertisement/{id}/with-video:
+ *   put:
+ *     tags: [Advertisement]
+ *     summary: Replace an advertisement video and optionally update its title/description
+ *     description: >-
+ *       Same authentication, multipart format, Idempotency-Key and size limits as create-with-video.
+ *       Payload follows AdvertisementMultipartUpdatePayload; {} means replace video only. productId,
+ *       status, budget, video_url and lifecycle fields cannot be supplied. Existing JSON creative-edit
+ *       ownership/lifecycle behavior is preserved, including archived-ad creative edits. Replacing a
+ *       video does not change balances, status, funding records or lifecycle metadata. Previous video
+ *       objects stay stored. Retry losers and rejected new uploads clean only their own unused objects;
+ *       unresolved commit outcomes retain objects rather than risking deletion of a saved video.
+ *       Use the existing JSON PUT endpoint for text-only changes with no new video.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *       - in: header
+ *         name: Idempotency-Key
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             required: [payload, files]
+ *             properties:
+ *               payload:
+ *                 type: string
+ *                 description: JSON serialization of AdvertisementMultipartUpdatePayload.
+ *                 example: '{"title":"更新標題","description":null}'
+ *               files:
+ *                 type: array
+ *                 minItems: 1
+ *                 maxItems: 1
+ *                 items: { type: string, format: binary }
+ *     responses:
+ *       '200':
+ *         description: Current advertisement row with final video_url; original JSON response shape is preserved.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data: { $ref: '#/components/schemas/Advertisement' }
+ *       '400': { description: Invalid payload, file count or video content. }
+ *       '401': { description: Authentication required. }
+ *       '403': { description: Employee or seller ownership violation. }
+ *       '404': { description: Advertisement or linked product unavailable. }
+ *       '409': { description: IDEMPOTENCY_KEY_CONFLICT or IDEMPOTENCY_IN_PROGRESS. }
+ *       '413': { description: Whole request exceeds 50 MiB or payload exceeds 64 KiB. }
+ *       '415': { description: multipart/form-data required. }
  */
