@@ -90,6 +90,7 @@ async function run() {
     assert.equal("senderIdentity" in duplicate[0], false);
     const created = await fresh.next();
     assert.equal(created.event, "message.created"); assert.equal(created.data.message.content, "你好 👋");
+    assert.equal(created.data.message.isOwn, true);
     const summary = await fresh.next(); assert.equal(summary.event, "chatroom.updated");
     assert.equal(summary.data.room.listVisible, true); assert.equal(summary.data.listState.totalRooms, 1);
     assert.equal((await readChatFeed(user.id, start)).length, 2);
@@ -100,7 +101,9 @@ async function run() {
     // A second API process commits; the first process's stream reads the shared journal.
     const reply = await request(`/admin/chatroom/message/${room.id}`, seller.id, "POST", { senderType: "seller", content: "From second process", clientMessageId: randomUUID() }, childUrl);
     assert.equal(reply.status, 200, JSON.stringify(reply.body));
-    assert.equal((await fresh.next()).event, "message.created");
+    const peerMessage = await fresh.next();
+    assert.equal(peerMessage.event, "message.created");
+    assert.equal(peerMessage.data.message.isOwn, false);
     const read = await fresh.next(); assert.equal(read.event, "messages.read");
     assert.deepEqual(read.data.messages, [{ id: duplicate[0].id, version: 2, isRead: true }]);
     await fresh.next();

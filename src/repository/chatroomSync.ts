@@ -1,3 +1,4 @@
+import { personalizeChatMessages } from "./chatMessageOwnership";
 import { attachReplyQuotes, ChatReplyQuote } from "./chatReplies";
 import { invalidateBadge } from "./appBadge";
 import { visibleChatOrder } from "../lib/chatOrder";
@@ -322,7 +323,7 @@ export async function readChatFeed(userId: string, sequence: number) {
         throw new CustomError("Room access changed; resynchronize", 410, "CHAT_STREAM_ACCESS_CHANGED");
       }
     }
-    return events.map((event) => ({ ...event, payload: refreshChatEventPolicy(event.payload) }));
+    return personalizeChatMessages(tx, events.map((event) => ({ ...event, payload: refreshChatEventPolicy(event.payload) })), { kind: "user", id: userId });
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }
 

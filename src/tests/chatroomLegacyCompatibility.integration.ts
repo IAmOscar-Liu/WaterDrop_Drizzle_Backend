@@ -23,7 +23,7 @@ async function run() {
     return { status: response.status, body: response.headers.get("content-type")?.includes("json") ? await response.json() as any : undefined };
   }
   function keys(value: object, expected: string[]) { assert.deepEqual(Object.keys(value).sort(), expected.sort()); }
-  const messageKeys = ["id", "chatRoomId", "senderType", "content", "replyToMessageId", "replyTo", "isDeleted", "isEdited", "editedAt", "deletedAt", "mutationWindowMinutes", "mutationExpiresAt", "isRead", "createdAt", "updatedAt"];
+  const messageKeys = ["isOwn", "id", "chatRoomId", "senderType", "content", "replyToMessageId", "replyTo", "isDeleted", "isEdited", "editedAt", "deletedAt", "mutationWindowMinutes", "mutationExpiresAt", "isRead", "createdAt", "updatedAt"];
   const roomKeys = ["id", "userId", "accountId", "productId", "productVariantId", "orderId", "status", "createdAt", "updatedAt"];
   const pageKeys = ["total", "page", "limit", "totalPages"];
   try {
@@ -90,7 +90,7 @@ async function run() {
     const largeEvents = await readChatFeed(user.id, largeBoundary.sequence);
     assert.equal(largeEvents[0].eventType, "stream.reset");
     assert.ok(JSON.stringify(largeEvents[0].payload).length < 1024);
-    console.log("Legacy app/admin contracts preserved with additive isDeleted: exact response keys, original read behavior/pagination, no new deduplication, app-only sync routes and bounded oversized-event fallback.");
+    console.log("Legacy app/admin contracts preserved with additive isDeleted/isOwn: exact response keys, original read behavior/pagination, no new deduplication, app-only sync routes and bounded oversized-event fallback.");
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));

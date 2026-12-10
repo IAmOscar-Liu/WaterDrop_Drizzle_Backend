@@ -24,7 +24,12 @@ router.use(adminChatroomSyncRouter);
  *   schemas:
  *     ChatMessage:
  *       type: object
+ *       required: [isOwn]
  *       properties:
+ *         isOwn:
+ *           type: boolean
+ *           readOnly: true
+ *           description: True only when this message was authored by the currently authenticated account. Seller and employee accounts sharing a room are distinct authors. Unknown legacy account authors and automated messages return false. Personalized in all message responses, lastMessage and SSE delivery/replay; not stored in shared events. Ownership remains true after deletion/expiry; also check isDeleted and the server mutation window before showing actions.
  *         isDeleted:
  *           type: boolean
  *           description: True for a soft-deleted message. Show 此訊息已刪除 and hide text, attachments, copy/reply/edit/delete actions.
@@ -54,7 +59,7 @@ router.use(adminChatroomSyncRouter);
  *         updatedAt:
  *           type: string
  *           format: date-time
- *           description: Last send/edit/delete timestamp. Read receipts preserve it. The configured mutation window starts here, rather than createdAt.
+ *           description: Last send/edit/delete timestamp. Read receipts preserve it. The configured mutation window starts at createdAt; updating a message does not extend it.
  *         id:
  *           type: string
  *           format: uuid

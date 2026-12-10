@@ -1,5 +1,5 @@
 import { Response } from "express";
-import { sendJsonResponse } from "../lib/general";
+import { sendChatJsonResponse } from "./chatResponse";
 import adminChatroomSyncService from "../services/adminChatroomSync";
 import { RequestWithId } from "../type/request";
 
@@ -9,12 +9,12 @@ class AdminChatroomSyncController {
   }
 
   async around(req: RequestWithId, res: Response) {
-    sendJsonResponse(res, await adminChatroomSyncService.around({ actor: { kind: "account", id: req.userId ?? "" }, chatRoomId: String(req.params.chatRoomId), messageId: String(req.params.messageId), limit: Number(req.query.limit) }));
+    return sendChatJsonResponse(req, res, await adminChatroomSyncService.around({ actor: { kind: "account", id: req.userId ?? "" }, chatRoomId: String(req.params.chatRoomId), messageId: String(req.params.messageId), limit: Number(req.query.limit) }));
   }
 
   async history(req: RequestWithId, res: Response) {
     const { page, limit, before, after, startAt, endAt } = req.query;
-    sendJsonResponse(res, await adminChatroomSyncService.history({
+    return sendChatJsonResponse(req, res, await adminChatroomSyncService.history({
       actor: { kind: "account", id: req.userId ?? "" },
       chatRoomId: String(req.params.chatRoomId),
       page: page ? Number(page) : undefined,
@@ -28,7 +28,7 @@ class AdminChatroomSyncController {
 
   async list(req: RequestWithId, res: Response) {
     const { page, limit, snapshot, listSnapshot, productId, productVariantId, supportOnly } = req.query;
-    sendJsonResponse(res, await adminChatroomSyncService.list({
+    return sendChatJsonResponse(req, res, await adminChatroomSyncService.list({
       accountId: req.userId ?? "",
       productId: productId ? String(productId) : undefined,
       productVariantId: productVariantId ? String(productVariantId) : undefined,
@@ -42,7 +42,7 @@ class AdminChatroomSyncController {
 
   async send(req: RequestWithId, res: Response) {
     const { senderType, content, attachments, clientMessageId, replyToMessageId } = req.body;
-    sendJsonResponse(res, await adminChatroomSyncService.send({
+    return sendChatJsonResponse(req, res, await adminChatroomSyncService.send({
       actor: { kind: "account", id: req.userId ?? "" },
       chatRoomId: String(req.params.chatRoomId),
       senderType, content, attachments, clientMessageId, replyToMessageId,
@@ -50,7 +50,7 @@ class AdminChatroomSyncController {
   }
 
   async read(req: RequestWithId, res: Response) {
-    sendJsonResponse(res, await adminChatroomSyncService.read(String(req.params.chatRoomId), req.userId ?? "", req.body.readerType));
+    return sendChatJsonResponse(req, res, await adminChatroomSyncService.read(String(req.params.chatRoomId), req.userId ?? "", req.body.readerType));
   }
 }
 

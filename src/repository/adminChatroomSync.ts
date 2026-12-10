@@ -1,3 +1,4 @@
+import { personalizeChatMessages } from "./chatMessageOwnership";
 import { and, asc, count, desc, eq, gt, isNull, lt, lte, sql } from "drizzle-orm";
 import * as schema from "../db/schema";
 import db from "../lib/initDB";
@@ -75,13 +76,13 @@ export async function openAdminChatFeed(principal: string, checkpoint?: string) 
   });
 }
 export async function readAdminChatFeed(principal: string, sequence: number) {
-  const { scope } = await verifyPrincipal(principal);
+  const { scope, accountId } = await verifyPrincipal(principal);
   return db.transaction(async (tx) => {
     const feed = await tx.query.adminChatFeedTable.findFirst({ where: eq(schema.adminChatFeedTable.scope, scope) });
     if (!feed || sequence < feed.retainedAfter) throw new CustomError("Replay expired", 410, "ADMIN_CHAT_STREAM_CURSOR_EXPIRED");
     const events = await tx.select().from(schema.adminChatFeedEventTable).where(and(eq(schema.adminChatFeedEventTable.scope, scope), gt(schema.adminChatFeedEventTable.sequence, sequence))).orderBy(asc(schema.adminChatFeedEventTable.sequence)).limit(20);
     if ((events[0] && events[0].sequence !== sequence + 1) || (!events.length && sequence < feed.head)) throw new Error("Admin journal gap");
-    return events.map((event) => ({ ...event, payload: refreshChatEventPolicy(event.payload), principal }));
+    return personalizeChatMessages(tx, events.map((event) => ({ ...event, payload: refreshChatEventPolicy(event.payload), principal })), { kind: "account", id: accountId });
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }
 export async function canDeliverAdminChatEvent(event: Awaited<ReturnType<typeof readAdminChatFeed>>[number]) {

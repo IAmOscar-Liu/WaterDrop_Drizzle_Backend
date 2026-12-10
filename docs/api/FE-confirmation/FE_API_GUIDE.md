@@ -90,7 +90,7 @@ Only the **exact author** may edit/delete a message. A seller and an employee sh
 - Apply edit/delete optimistically with rollback. Update the affected message and quotes in place; preserve pagination and scroll position.
 - Deleted messages have no content/attachment/copy/reply/edit/delete actions. Earlier public file URLs are not revoked.
 
-**Ownership limitation:** current message responses do not include an author account ID or an `isOwn` flag. Do not infer historical ownership from `senderType`; only enable author-only actions when the exact author is known.
+**Message ownership:** every full message now includes `isOwn`, computed for the logged-in account. Use it across devices instead of browser records or `senderType`. History, send/edit/delete responses, list `lastMessage`, and SSE live/replayed messages all include it. Show edit/delete only when `isOwn === true`, the message is not deleted, and the server mutation window has not expired. Unknown old account authors and automated messages return false. Clear account-specific chat state when switching accounts. No database migration is needed.
 
 ## Handoff checks
 

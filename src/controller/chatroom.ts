@@ -1,5 +1,5 @@
 import { Response } from "express";
-import { sendJsonResponse } from "../lib/general";
+import { sendChatJsonResponse } from "./chatResponse";
 import chatroomService from "../services/chatroom";
 import { RequestWithId } from "../type/request";
 import { ChatroomActor, ListAdminChatRoomsParams } from "../repository/chatroom";
@@ -19,7 +19,7 @@ class ChatroomController {
       productVariantId: productVariantId ? String(productVariantId) : undefined,
       orderId: orderId ? String(orderId) : undefined,
     });
-    sendJsonResponse(res, result);
+    return sendChatJsonResponse(req, res, result);
   }
 
   async getChatRoomById(req: RequestWithId, res: Response): Promise<any> {
@@ -28,7 +28,7 @@ class ChatroomController {
       chatRoomId ? String(chatRoomId) : "",
       chatroomActor(req),
     );
-    sendJsonResponse(res, result);
+    return sendChatJsonResponse(req, res, result);
   }
 
   async getChatHistory(req: RequestWithId, res: Response): Promise<any> {
@@ -46,7 +46,7 @@ class ChatroomController {
         ? new Date(typeof endAt === "number" ? endAt : String(endAt))
         : undefined,
     });
-    sendJsonResponse(res, result);
+    return sendChatJsonResponse(req, res, result);
   }
 
   async sendMessage(req: RequestWithId, res: Response): Promise<any> {
@@ -60,7 +60,7 @@ class ChatroomController {
       attachments,
       replyToMessageId,
     });
-    sendJsonResponse(res, result);
+    return sendChatJsonResponse(req, res, result);
   }
 
   async markMessagesAsRead(req: RequestWithId, res: Response): Promise<any> {
@@ -71,7 +71,7 @@ class ChatroomController {
       chatRoomId,
       readerType,
     });
-    sendJsonResponse(res, result);
+    return sendChatJsonResponse(req, res, result);
   }
 
   async listChatRooms(req: RequestWithId, res: Response) {
@@ -81,7 +81,7 @@ class ChatroomController {
       page: page ? Number(page) : undefined,
       limit: limit ? Number(limit) : undefined,
     });
-    sendJsonResponse(res, result);
+    return sendChatJsonResponse(req, res, result);
   }
 
   async listAdminChatRooms(req: RequestWithId, res: Response): Promise<any> {
@@ -100,7 +100,7 @@ class ChatroomController {
       limit: limit ? Number(limit) : undefined,
       supportOnly: supportOnly === "true",
     });
-    sendJsonResponse(res, result);
+    return sendChatJsonResponse(req, res, result);
   }
 }
 

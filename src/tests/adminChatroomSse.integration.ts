@@ -120,9 +120,18 @@ async function run() {
     assert.equal(frozen.rooms[0].id, firstRoom);
     assert.equal((await request(`/admin/chatroom/sync/list?limit=2&listSnapshot=${snap.listSnapshot}`, admin.id)).status, 400);
     assert.equal((await request(`/admin/chatroom/sync/list?limit=1&listSnapshot=${snap.listSnapshot}`, seller.id)).status, 400);
+    const ownerStream = await connect(employee.id), peerStream = await connect(seller.id);
+    await ownerStream.next(); await peerStream.next();
     const sendInput = { content: "Seller sync response", clientMessageId: randomUUID() };
     const replies = await Promise.all([1, 2].map(() => request(`/admin/chatroom/sync/message/${room.id}`, employee.id, "POST", sendInput)));
     assert.equal(replies[0].status, 200); assert.equal(replies[0].body.data.id, replies[1].body.data.id);
+    assert.equal(replies[0].body.data.isOwn, true);
+    const ownedEvent = await ownerStream.next(), peerEvent = await peerStream.next();
+    assert.equal(ownedEvent.data.message.id, replies[0].body.data.id);
+    assert.equal(peerEvent.data.message.id, replies[0].body.data.id);
+    assert.equal(ownedEvent.data.message.isOwn, true);
+    assert.equal(peerEvent.data.message.isOwn, false);
+    ownerStream.close(); peerStream.close();
     assert.equal(replies[0].body.data.senderType, "seller"); assert.equal(replies[0].body.data.version, 1);
     assert.equal((await request(`/admin/chatroom/sync/message/${room.id}`, employee.id, "POST", { ...sendInput, content: "Conflict" })).status, 409);
     assert.equal((await request(`/admin/chatroom/sync/message/${room.id}`, employee.id, "POST", { content: "Spoof", senderType: "admin" })).status, 403);

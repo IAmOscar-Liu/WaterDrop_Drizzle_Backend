@@ -251,6 +251,7 @@ Canonical message shape:
   "updatedAt": "2026-12-10T01:09:00.000Z",
   "editedAt": "2026-12-10T01:09:00.000Z",
   "deletedAt": null,
+  "isOwn": true,
   "isEdited": true,
   "isDeleted": false,
   "mutationWindowMinutes": 15,
@@ -324,7 +325,11 @@ Edit example: `{ "content": "更新後的訊息", "expectedVersion": 3 }`. Delet
 
 Only the exact original account author may mutate a message. A seller and an employee both using senderType=seller cannot modify each other's messages. Admins cannot change another author or an automated message. Older account messages without exact author identity cannot be modified.
 
-**Known ownership contract gap:** canonical responses deliberately omit internal author account identity and do not supply isOwn/canEdit/canDelete. Do not invent these fields or infer ownership from senderType. Track confirmed messages sent by the currently authenticated account using trusted local submission state; for other historical messages, enable author-only controls only if existing trusted ownership information is available. Otherwise keep those actions unavailable until an ownership signal is supplied by the backend. The backend's `CHAT_MESSAGE_NOT_OWNER` remains authoritative.
+**Ownership field:** every full message includes required boolean `isOwn`, computed for the currently authenticated exact account. It is available in sync/legacy history, history-around, JSON/multipart send responses (including idempotent retries), read responses containing full messages, edit/delete responses, list/room lastMessage, and SSE message.created / chatroom.updated.changedMessage / room.lastMessage, including replay. Partial messages.read patches and reply quote previews do not carry ownership; preserve the existing message's isOwn when merging those patches.
+
+Seller A and employee B can access the same room and both send senderType=seller. A's message has isOwn=true for A and false for B; B's message has the inverse. Platform admins cannot edit other accounts' messages. Unknown legacy account authors and automated messages have isOwn=false. Ownership is still true for the author after expiry or deletion: show actions only when isOwn===true AND !isDeleted AND the server-supplied mutation window allows them. There are no canEdit/canDelete fields. Missing isOwn from an older backend must not enable FE mutation controls; remove the browser-only ownership registry once the target backend supports the field.
+
+This field is response-only, never a request field. It reveals neither internal senderIdentity nor author account IDs. The server projects it separately for each REST/SSE recipient; shared event payloads never persist a viewer-specific value. Cache messages/checkpoints by authenticated account and clear them on account switch, even between accounts in the same seller group. Backend author/window validation, including CHAT_MESSAGE_NOT_OWNER, remains authoritative. No schema migration or author backfill is needed; unknown legacy authors remain unknown.
 
 The server supplies mutationWindowMinutes and mutationExpiresAt on sends/history/summaries/mutations/replays. Local configuration is 15 minutes from original createdAt. updatedAt and editedAt do not renew the deadline; read receipts do not extend it. Hide actions at/after expiry and let the server enforce its own clock. There is no independent FE environment variable for this window.
 
@@ -460,7 +465,7 @@ Acceptance criteria:
 4. Ad video-only saves work; creating a second non-archived ad is rejected; video changes do not alter funding/status or remove earlier files.
 5. Chat supports mixed media/documents, filenames, attachment-only messages and replies. Retry keeps the same clientMessageId/reply and does not duplicate a send.
 6. Quote navigation fetches bounded context in both directions and returns to latest without losing draft/pages/scroll state.
-7. Author-only controls do not equate seller role with account ownership. Expiry uses original createdAt and server policy; editing does not renew it.
+7. Author-only controls use the server isOwn field across browsers/devices and never equate seller role with account ownership. Seller/employee views of the same live/replayed message must disagree correctly; partial read patches preserve ownership. Expiry uses original createdAt and server policy; editing does not renew it.
 8. Soft deletion hides content/files/actions, updates quoting messages to 原訊息已刪除, and edits show blue 已修改.
 9. Optimistic changes roll back without a full-room reload; stale REST/receipts cannot restore old content/quotes or resurrect deleted state.
 10. New sends, mutations, reconnect/replay and account changes reconcile by their own versions/checkpoints without duplicate streams or leaked session state.
