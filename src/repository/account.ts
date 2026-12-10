@@ -109,10 +109,7 @@ export type CreateSubAccountInput = {
   address?: string;
 };
 
-export async function createSubAccount(
-  requesterId: string,
-  input: CreateSubAccountInput,
-) {
+export async function assertSubAccountCreateAccess(requesterId: string, input: CreateSubAccountInput) {
   const requester = await requireNonEmployee(requesterId);
   const parentId = requester.role === "admin" ? input.parentId : requester.id;
   if (!parentId) {
@@ -126,6 +123,12 @@ export async function createSubAccount(
   if (parent.role !== "seller") {
     throw new CustomError("The parent account must be an active seller", 400);
   }
+  return parentId;
+}
+
+export async function createSubAccount(requesterId: string, input: CreateSubAccountInput,
+  avatar?: { id: string; avatar_url: string }) {
+  const parentId = await assertSubAccountCreateAccess(requesterId, input);
   const hashedPassword = await bcrypt.hash(input.password, 10);
 
   try {
@@ -150,6 +153,7 @@ export async function createSubAccount(
       const [created] = await tx
         .insert(schema.accountTable)
         .values({
+          ...(avatar ?? {}),
           name: input.name.trim(),
           realName: input.realName.trim(),
           email: input.email.trim().toLowerCase(),

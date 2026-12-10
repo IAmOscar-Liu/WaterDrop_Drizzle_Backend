@@ -3,8 +3,16 @@ import { getUserContentAssetPath } from "../lib/userContentAssets";
 import consentService from "../services/userConsent";
 import fileService from "../services/file";
 import { sendJsonResponse } from "../lib/general";
+import { RequestWithId } from "../type/request";
 
 class FileController {
+  async uploadDocument(req: RequestWithId, res: Response) {
+    const result = await fileService.uploadDocument(req.file!, req.body.path, {
+      kind: req.authIdentity === "account" ? "account" : "user",
+      id: req.userId ?? "",
+    });
+    return sendJsonResponse(res, result);
+  }
   async renderUserConsentDocument(_: Request, res: Response) {
     res.setHeader("Cache-Control", "no-store");
     const result = await consentService.current();

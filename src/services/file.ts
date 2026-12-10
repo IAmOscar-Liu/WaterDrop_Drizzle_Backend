@@ -4,11 +4,29 @@ import { handleServiceError } from "../lib/error";
 import { ServiceResponse } from "../type/general";
 import fs from "fs/promises";
 import path from "path";
+import { documentDisposition, validateDocument } from "../lib/documentUpload";
+import { assertDocumentUploadAccess } from "../repository/file";
+import { ChatroomActor } from "../repository/chatroom";
 
 class Fileservice {
+  async uploadDocument(file: Express.Multer.File, directory: string, actor: ChatroomActor): Promise<ServiceResponse<string>> {
+    try {
+      await assertDocumentUploadAccess(directory, actor);
+      const mimetype = await validateDocument(file);
+      return await this.uploadFile({ ...file, mimetype }, `files/${directory}`, documentDisposition(file.originalname));
+    } catch (error) {
+      return handleServiceError(error);
+    } finally {
+      await fs.unlink(file.path).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") console.error("Document cleanup failed", error);
+      });
+    }
+  }
+
   async uploadFile(
     file: Express.Multer.File | undefined,
-    directory?: string
+    directory?: string,
+    contentDisposition?: string
   ): Promise<ServiceResponse<string>> {
     if (!file) {
       return {
@@ -30,7 +48,7 @@ class Fileservice {
     const mimetype = file.mimetype;
 
     try {
-      const fileUrl = await uploadFile({ localPath, key, mimetype });
+      const fileUrl = await uploadFile({ localPath, key, mimetype, contentDisposition });
 
       return {
         success: true,

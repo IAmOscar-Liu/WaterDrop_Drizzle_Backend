@@ -5,7 +5,6 @@ import { accountWalletValidation } from "./accountWallet";
 import { advertisementValidation } from "./advertisement";
 import { chatroomValidation } from "./chatroom";
 import { deliveryValidation } from "./delivery";
-import { fileValidation } from "./file";
 import { orderValidation } from "./order";
 import { productValidation } from "./product";
 import { refundValidation } from "./refund";
@@ -24,7 +23,6 @@ export const adminValidation = {
   chatroom: chatroomValidation,
   chatroomSync: adminChatroomSyncValidation,
   delivery: deliveryValidation,
-  file: fileValidation,
   order: orderValidation,
   product: productValidation,
   refund: refundValidation,

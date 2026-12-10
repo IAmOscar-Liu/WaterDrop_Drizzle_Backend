@@ -14,7 +14,7 @@ const options: swaggerJsDoc.Options = {
       title: "Water drop API",
       version: "1.0.0",
       description:
-        "This is the documentation for the Water drop API, which provides endpoints for managing products, orders, advertisements, and user accounts.",
+        "Seller/admin frontend APIs for managing products, orders, advertisements, chatrooms, and accounts.",
     },
     tags: [
       { name: "Account", description: "Administrator authentication and account management" },
@@ -27,7 +27,6 @@ const options: swaggerJsDoc.Options = {
       { name: "Refund", description: "Refund management" },
       { name: "Chatroom", description: "Customer-support chat management" },
       { name: "Sidebar Notifications", description: "Per-account admin navigation badges" },
-      { name: "File", description: "File uploads" },
       { name: "System", description: "System configuration and reference data" },
     ],
   },

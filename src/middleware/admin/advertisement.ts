@@ -39,6 +39,14 @@ const autoRefillAmount = positiveCurrencyAmount.refine(
 );
 
 export const advertisementValidation = {
+  multipartCreateBody: z.object({
+    productId: uuid.transform((id) => id.toLowerCase()), title: nonEmptyString,
+    description: z.string().optional().nullable(),
+  }).strict(),
+  multipartUpdateBody: z.object({
+    title: nonEmptyString.optional(), description: z.string().optional().nullable(),
+  }).strict(),
+  multipartHeaders: z.object({ "idempotency-key": uuid.transform((id) => id.toLowerCase()) }),
   batchAutoRefillBody: z.object({ advertisementIds: z.array(uuid).min(1).max(100), enabled: z.boolean(), amount: autoRefillAmount.optional() }).strict().refine(v => new Set(v.advertisementIds).size === v.advertisementIds.length, "Duplicate advertisements"),
   batchFundingBody: z.object({ items: z.array(z.object({ advertisementId: uuid, amount: positiveCurrencyAmount }).strict()).min(1).max(100), idempotencyKey: z.string().min(8).max(120) }).strict().refine(v => new Set(v.items.map(i => i.advertisementId)).size === v.items.length, "Duplicate advertisements"),
   batchStatusBody: z.object({ advertisementIds: z.array(uuid).min(1).max(100), status: z.enum(["active", "paused"]) }).strict().refine(v => new Set(v.advertisementIds).size === v.advertisementIds.length, "Duplicate advertisements"),

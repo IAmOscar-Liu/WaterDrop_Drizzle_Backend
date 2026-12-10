@@ -4,6 +4,7 @@ import db from "../lib/initDB";
 import { CustomError } from "../lib/error";
 import { decodeAdminChatCursor, encodeAdminChatCursor } from "../lib/adminChatCursor";
 import { resolveAdminSellerScope } from "./adminScope";
+import { refreshChatEventPolicy } from "../lib/chatMessageState";
 import { readChatSummaries, visibleChatRoomCondition, type ChatTx } from "./chatroomSync";
 
 // Every supported chat writer takes this lock BEFORE user-feed and room locks.
@@ -49,7 +50,7 @@ export async function appendAdminChatEvent(tx: ChatTx, room: schema.ChatRoom, ev
       if (eventType === "chatroom.updated") {
         const [summary] = await readChatSummaries(tx, undefined, [room.id], undefined, scope);
         const { accessVersion, ...publicRoom } = summary;
-        payload = { room: publicRoom, listState };
+        payload = { room: publicRoom, listState, ...(input.changedMessage ? { changedMessage: input.changedMessage } : {}) };
       } else payload = { roomVersion: room.version, reason: "access_revoked", listState };
     }
     const fullPayload = { schemaVersion: 1, chatRoomId: room.id, ...payload };
@@ -80,7 +81,7 @@ export async function readAdminChatFeed(principal: string, sequence: number) {
     if (!feed || sequence < feed.retainedAfter) throw new CustomError("Replay expired", 410, "ADMIN_CHAT_STREAM_CURSOR_EXPIRED");
     const events = await tx.select().from(schema.adminChatFeedEventTable).where(and(eq(schema.adminChatFeedEventTable.scope, scope), gt(schema.adminChatFeedEventTable.sequence, sequence))).orderBy(asc(schema.adminChatFeedEventTable.sequence)).limit(20);
     if ((events[0] && events[0].sequence !== sequence + 1) || (!events.length && sequence < feed.head)) throw new Error("Admin journal gap");
-    return events.map((event) => ({ ...event, principal }));
+    return events.map((event) => ({ ...event, payload: refreshChatEventPolicy(event.payload), principal }));
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }
 export async function canDeliverAdminChatEvent(event: Awaited<ReturnType<typeof readAdminChatFeed>>[number]) {

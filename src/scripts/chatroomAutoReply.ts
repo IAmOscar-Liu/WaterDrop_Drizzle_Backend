@@ -98,7 +98,7 @@ async function main() {
         const [room] = await tx.select().from(chatRoomTable).where(roomCondition(reply)).for("update");
         if (!room) return false;
         const messages = await tx.update(chatMessageTable)
-          .set({ isRead: true, version: sql`${chatMessageTable.version} + 1`, updatedAt: new Date() })
+          .set({ isRead: true, version: sql`${chatMessageTable.version} + 1`, updatedAt: sql`${chatMessageTable.updatedAt}` })
           .where(and(eq(chatMessageTable.id, reply.messageId), eq(chatMessageTable.chatRoomId, reply.roomId),
             eq(chatMessageTable.senderType, "user"), eq(chatMessageTable.isRead, false))).returning();
         if (messages.length) {

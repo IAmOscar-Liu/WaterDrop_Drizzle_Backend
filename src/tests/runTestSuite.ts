@@ -4,9 +4,11 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import postgres from "postgres";
 
-type SuiteName = "user-consent" | "seller-earnings" | "payment-safety" | "order-expiry" | "order-chatroom" | "logistics-verification" | "checkout-validation" | "refund-strategy" | "app-badge" | "email-verification" | "account-sessions" | "account-onboarding" | "be1001" | "all" | "api" | "coin-ledger" | "cron" | "order-date-filter" | "chatroom-auth" | "refund-auth" | "account-wallet" | "chatroom-sse" | "notification-sse" | "admin-chatroom-sse";
+type SuiteName = "advertisement-multipart" | "product-multipart" | "user-consent" | "seller-earnings" | "payment-safety" | "order-expiry" | "order-chatroom" | "logistics-verification" | "checkout-validation" | "refund-strategy" | "app-badge" | "email-verification" | "account-sessions" | "account-onboarding" | "be1001" | "all" | "api" | "coin-ledger" | "cron" | "order-date-filter" | "chatroom-auth" | "refund-auth" | "account-wallet" | "chatroom-sse" | "notification-sse" | "admin-chatroom-sse";
 
 const suiteCommands: Record<SuiteName, string[]> = {
+  "advertisement-multipart": ["_test:advertisement-multipart"],
+  "product-multipart": ["_test:product-multipart"],
   "user-consent": ["_test:user-consent"],
   "seller-earnings": ["_test:seller-earnings"],
   "payment-safety": ["_test:payment-safety"],
@@ -24,6 +26,8 @@ const suiteCommands: Record<SuiteName, string[]> = {
   "chatroom-sse": ["_test:chatroom-auth", "_test:chatroom-legacy", "_test:chatroom-sse"],
   be1001: ["_test:be1001"],
   all: [
+    "_test:advertisement-multipart",
+    "_test:product-multipart",
     "_test:user-consent",
     "_test:seller-earnings",
     "_test:payment-safety",

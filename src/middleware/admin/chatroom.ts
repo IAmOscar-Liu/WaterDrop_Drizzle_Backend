@@ -1,4 +1,6 @@
+import { adminChatMultipartPayload } from "./chatMultipart";
 import { z } from "zod";
+import { chatMessageMutationValidation } from "../chatMessageMutation";
 import {
   dateRangeQuery,
   nonEmptyString,
@@ -12,6 +14,8 @@ const chatRoomStatus = z.enum(["active", "inactive"]);
 const adminMessageSender = z.enum(["admin", "seller"]);
 
 export const chatroomValidation = {
+  multipartSendBody: adminChatMultipartPayload,
+  mutation: chatMessageMutationValidation,
   listQuery: paginationQuery.extend({
     productId: uuid.optional(),
     productVariantId: uuid.optional(),

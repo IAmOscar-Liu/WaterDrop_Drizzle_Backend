@@ -318,6 +318,8 @@ export const chatMessageTable = pgTable("chat_messages", {
   clientMessageId: uuid("client_message_id"),
   senderIdentity: text("sender_identity"),
   requestFingerprint: text("request_fingerprint"),
+  editedAt: timestamp("edited_at", { withTimezone: true }),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
   version: integer("version").default(1).notNull(),
   isRead: boolean("is_read").default(false).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true })

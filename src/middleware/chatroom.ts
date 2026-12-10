@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { chatMessageMutationValidation } from "./chatMessageMutation";
 import {
   dateRangeQuery,
   jsonObject,
@@ -18,6 +19,7 @@ const attachment = z.object({
 });
 
 export const chatroomValidation = {
+  mutation: chatMessageMutationValidation,
   createBody: z
     .object({
       accountId: uuid.optional().nullable(),

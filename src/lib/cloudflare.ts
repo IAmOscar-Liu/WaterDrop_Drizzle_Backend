@@ -1,4 +1,4 @@
-import { S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { Upload } from "@aws-sdk/lib-storage";
 import fs from "node:fs";
 import mime from "mime";
@@ -15,14 +15,20 @@ const s3 = new S3Client({
   forcePathStyle: true,
 });
 
+export async function deleteFile(key: string) {
+  await s3.send(new DeleteObjectCommand({ Bucket: bucketName, Key: key }));
+}
+
 export async function uploadFile({
   localPath,
   key,
   mimetype,
+  contentDisposition,
 }: {
   localPath: string;
   key: string;
   mimetype?: string;
+  contentDisposition?: string;
 }) {
   const Body = fs.createReadStream(localPath);
   const ContentType =
@@ -37,6 +43,7 @@ export async function uploadFile({
       Key: key,
       Body,
       ContentType,
+      ...(contentDisposition ? { ContentDisposition: contentDisposition } : {}),
       CacheControl: "public, max-age=31536000, immutable",
     },
   });

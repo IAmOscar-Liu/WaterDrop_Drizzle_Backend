@@ -1,3 +1,6 @@
+import { sendAdminAttachments } from "../../controller/chatMultipart";
+import { createMultipartUpload } from "../../middleware/multipart";
+import messageMutationController from "../../controller/chatMessageMutation";
 import { Router } from "express";
 import controller from "../../controller/adminChatroomSync";
 import isAuth from "../../middleware/isAuth";
@@ -5,6 +8,10 @@ import validateZod from "../../middleware/validateZod";
 import { adminValidation } from "../../middleware/admin";
 
 const router = Router();
+router.post("/sync/message/:chatRoomId/attachments", isAuth, validateZod({ params: adminValidation.chatroomSync.roomParams }), createMultipartUpload({ schema: adminValidation.chatroomSync.multipartSendBody, maxFiles: 20, fileBytes: 50 * 1024 * 1024, totalBytes: 50 * 1024 * 1024, payloadBytes: 64 * 1024 }), sendAdminAttachments);
+router.patch("/sync/message/:chatRoomId/:messageId", isAuth, validateZod({ params: adminValidation.chatroomSync.mutation.params, body: adminValidation.chatroomSync.mutation.editBody }), messageMutationController.edit);
+router.delete("/sync/message/:chatRoomId/:messageId", isAuth, validateZod({ params: adminValidation.chatroomSync.mutation.params, body: adminValidation.chatroomSync.mutation.deleteBody }), messageMutationController.remove);
+
 const validation = adminValidation.chatroomSync;
 // Route-local auth keeps all legacy middleware and handlers untouched.
 router.get("/events", isAuth, validateZod({ query: validation.eventsQuery }), controller.events);
@@ -29,6 +36,8 @@ export default router;
  *         attachmentCount: { type: integer, minimum: 0 }
  *         attachmentKind: { type: string, enum: [image, video, file], nullable: true }
  *         available: { type: boolean }
+ *         isDeleted: { type: boolean, description: True when the original was soft-deleted. Show 原訊息已刪除 and disable quote navigation. Other unavailable originals retain the generic fallback. }
+ *         version: { type: integer, minimum: 1, description: Original message version used to reject stale quote updates. }
  *     AdminSyncChatMessage:
  *       allOf:
  *         - $ref: "#/components/schemas/ChatMessage"
@@ -160,6 +169,7 @@ export default router;
  *           description: Reuse for retries of the same content, attachments and reply target. A changed target returns 409 CLIENT_MESSAGE_ID_CONFLICT.
  *         attachments:
  *           type: array
+ *           description: Images, videos or documents. For new PDF/TXT/XLS/XLSX/DOC/DOCX files use the multipart message attachments endpoint. JSON accepts existing public URLs with original name, canonical MIME type and size in bytes. Attachments are also returned by history, last-message projections and SSE message.created events.
  *           items:
  *             type: object
  *             properties:
@@ -192,6 +202,10 @@ export default router;
  *           format: uuid
  *         message:
  *           $ref: "#/components/schemas/AdminSyncChatMessage"
+ *         changedMessage:
+ *           allOf:
+ *             - $ref: "#/components/schemas/AdminSyncChatMessage"
+ *           description: Optional on chatroom.updated after an edit/delete. Upsert this message by ID/version and update loaded quotes referencing it. Preserve history, cursors and scroll position; this is not a new message or a full reset.
  *         readerType:
  *           type: string
  *           enum:
@@ -617,4 +631,262 @@ export default router;
  *       '401': { description: Authentication required. }
  *       '403': { description: Account role or onboarding requirements not satisfied. }
  *       '404': { description: Room or original message unavailable. }
+ */
+
+/**
+ * @swagger
+ * components:
+ *   requestBodies:
+ *     ChatMessageEdit:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             additionalProperties: false
+ *             required: [content]
+ *             properties:
+ *               content: { type: string, maxLength: 10000, nullable: true, description: New text or caption. Null/empty is accepted only when attachments remain. Attachments and reply target cannot be replaced. }
+ *               expectedVersion: { type: integer, minimum: 1, description: Optional current message version. A stale version returns 409; read receipts also increment versions. }
+ *     ChatMessageDelete:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             additionalProperties: false
+ *             properties:
+ *               expectedVersion: { type: integer, minimum: 1 }
+ *   responses:
+ *     ChatMessageChanged:
+ *       description: Canonical message with isDeleted, isEdited, editedAt, deletedAt, mutationWindowMinutes, mutationExpiresAt, version, createdAt, updatedAt, attachments and replyTo. Soft deletion retains stored content/attachments/reply references but redacts them in API responses; isRead becomes true. Show 此訊息已刪除 for deleted messages and 已修改 for edited messages. Send retries return the current edited/deleted state.
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               success: { type: boolean, example: true }
+ *               data:
+ *                 $ref: "#/components/schemas/AdminSyncChatMessage"
+ * /api/admin/chatroom/sync/message/{chatRoomId}/{messageId}:
+ *   parameters:
+ *     - in: path
+ *       name: chatRoomId
+ *       required: true
+ *       schema: { type: string, format: uuid }
+ *     - in: path
+ *       name: messageId
+ *       required: true
+ *       schema: { type: string, format: uuid }
+ *   patch:
+ *     tags: [Chatroom]
+ *     summary: Edit your own message within the configured window
+ *     description: >-
+ *       Requires access to an active room and the exact original author. The server checks its database clock against createdAt and CHAT_MESSAGE_MUTATION_WINDOW_MINUTES (local: 15). Edits and read receipts never extend the original send-time deadline. An unset/blank setting means unlimited, and zero disables changes. Responses include the configured value and deadline for app/admin clients. Automated messages and unattributable old account messages cannot be changed. Publishes chatroom.updated with changedMessage for targeted upserts. Retained message/quote payloads are safely patched without changing event sequences/types, so normal changes do not force history resets. Deleting a message does not delete public R2 objects. Requires the edited_at/deleted_at migration; applied locally first.
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       $ref: '#/components/requestBodies/ChatMessageEdit'
+ *     responses:
+ *       '200':
+ *         $ref: '#/components/responses/ChatMessageChanged'
+ *       '400':
+ *         description: Invalid UUID/body, overlong text, unknown fields or empty text without attachments.
+ *       '401':
+ *         description: Authentication required.
+ *       '403':
+ *         description: CHAT_MESSAGE_NOT_OWNER or CHAT_MESSAGE_WINDOW_EXPIRED.
+ *       '404':
+ *         description: Room or message unavailable, or message belongs to a different room.
+ *       '409':
+ *         description: CHAT_MESSAGE_VERSION_CONFLICT or CHAT_MESSAGE_DELETED. Repeating deletion within the configured window succeeds.
+ *   delete:
+ *     tags: [Chatroom]
+ *     summary: Soft-delete your own message within the configured window
+ *     description: >-
+ *       Requires access to an active room and the exact original author. The server checks its database clock against createdAt and CHAT_MESSAGE_MUTATION_WINDOW_MINUTES (local: 15). Edits and read receipts never extend the original send-time deadline. An unset/blank setting means unlimited, and zero disables changes. Responses include the configured value and deadline for app/admin clients. Automated messages and unattributable old account messages cannot be changed. Publishes chatroom.updated with changedMessage for targeted upserts. Retained message/quote payloads are safely patched without changing event sequences/types, so normal changes do not force history resets. Deleting a message does not delete public R2 objects. Requires the edited_at/deleted_at migration; applied locally first.
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       $ref: '#/components/requestBodies/ChatMessageDelete'
+ *     responses:
+ *       '200':
+ *         $ref: '#/components/responses/ChatMessageChanged'
+ *       '400':
+ *         description: Invalid UUID/body, overlong text, unknown fields or empty text without attachments.
+ *       '401':
+ *         description: Authentication required.
+ *       '403':
+ *         description: CHAT_MESSAGE_NOT_OWNER or CHAT_MESSAGE_WINDOW_EXPIRED.
+ *       '404':
+ *         description: Room or message unavailable, or message belongs to a different room.
+ *       '409':
+ *         description: CHAT_MESSAGE_VERSION_CONFLICT or CHAT_MESSAGE_DELETED. Repeating deletion within the configured window succeeds.
+ * /api/admin/chatroom/message/{chatRoomId}/{messageId}:
+ *   parameters:
+ *     - in: path
+ *       name: chatRoomId
+ *       required: true
+ *       schema: { type: string, format: uuid }
+ *     - in: path
+ *       name: messageId
+ *       required: true
+ *       schema: { type: string, format: uuid }
+ *   patch:
+ *     tags: [Chatroom]
+ *     summary: Edit your own message within the configured window
+ *     description: >-
+ *       Requires access to an active room and the exact original author. The server checks its database clock against createdAt and CHAT_MESSAGE_MUTATION_WINDOW_MINUTES (local: 15). Edits and read receipts never extend the original send-time deadline. An unset/blank setting means unlimited, and zero disables changes. Responses include the configured value and deadline for app/admin clients. Automated messages and unattributable old account messages cannot be changed. Publishes chatroom.updated with changedMessage for targeted upserts. Retained message/quote payloads are safely patched without changing event sequences/types, so normal changes do not force history resets. Deleting a message does not delete public R2 objects. Requires the edited_at/deleted_at migration; applied locally first.
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       $ref: '#/components/requestBodies/ChatMessageEdit'
+ *     responses:
+ *       '200':
+ *         $ref: '#/components/responses/ChatMessageChanged'
+ *       '400':
+ *         description: Invalid UUID/body, overlong text, unknown fields or empty text without attachments.
+ *       '401':
+ *         description: Authentication required.
+ *       '403':
+ *         description: CHAT_MESSAGE_NOT_OWNER or CHAT_MESSAGE_WINDOW_EXPIRED.
+ *       '404':
+ *         description: Room or message unavailable, or message belongs to a different room.
+ *       '409':
+ *         description: CHAT_MESSAGE_VERSION_CONFLICT or CHAT_MESSAGE_DELETED. Repeating deletion within the configured window succeeds.
+ *   delete:
+ *     tags: [Chatroom]
+ *     summary: Soft-delete your own message within the configured window
+ *     description: >-
+ *       Requires access to an active room and the exact original author. The server checks its database clock against createdAt and CHAT_MESSAGE_MUTATION_WINDOW_MINUTES (local: 15). Edits and read receipts never extend the original send-time deadline. An unset/blank setting means unlimited, and zero disables changes. Responses include the configured value and deadline for app/admin clients. Automated messages and unattributable old account messages cannot be changed. Publishes chatroom.updated with changedMessage for targeted upserts. Retained message/quote payloads are safely patched without changing event sequences/types, so normal changes do not force history resets. Deleting a message does not delete public R2 objects. Requires the edited_at/deleted_at migration; applied locally first.
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       $ref: '#/components/requestBodies/ChatMessageDelete'
+ *     responses:
+ *       '200':
+ *         $ref: '#/components/responses/ChatMessageChanged'
+ *       '400':
+ *         description: Invalid UUID/body, overlong text, unknown fields or empty text without attachments.
+ *       '401':
+ *         description: Authentication required.
+ *       '403':
+ *         description: CHAT_MESSAGE_NOT_OWNER or CHAT_MESSAGE_WINDOW_EXPIRED.
+ *       '404':
+ *         description: Room or message unavailable, or message belongs to a different room.
+ *       '409':
+ *         description: CHAT_MESSAGE_VERSION_CONFLICT or CHAT_MESSAGE_DELETED. Repeating deletion within the configured window succeeds.
+ */
+
+/**
+ * @swagger
+ * components:
+ *   schemas:
+ *     AdminChatMultipartPayload:
+ *       type: object
+ *       additionalProperties: false
+ *       required: [clientMessageId]
+ *       properties:
+ *         senderType:
+ *           type: string
+ *           enum: [admin, seller]
+ *           description: Optional. Server derives the author role; when supplied it must match the authenticated account. Employees use seller.
+ *         clientMessageId: { type: string, format: uuid, description: Keep the same ID and ordered files/content on retry. Scoped to room and exact account. }
+ *         content: { type: string, nullable: true, maxLength: 10000 }
+ *         replyToMessageId: { type: string, format: uuid, nullable: true }
+ * /api/admin/chatroom/sync/message/{chatRoomId}/attachments:
+ *   post:
+ *     tags: [Chatroom]
+ *     summary: Send an admin/seller message with batched attachments
+ *     description: >-
+ *       Active accessible room required. Supports seller, scoped employee and platform admin accounts.
+ *       Use one payload JSON string (AdminChatMultipartPayload) and repeated files parts. Accepts images,
+ *       videos, PDF/TXT/XLS/XLSX/DOC/DOCX; 1–20 files and 50 MiB combined file bytes, plus a 64 KiB payload.
+ *       The server chooses images/chat/<roomId>/, videos/chat/<roomId>/ or files/chat/<roomId>/.
+ *       No client-provided attachment URLs/paths/reply snapshots. File order is preserved. Keep the
+ *       same clientMessageId and original ordered file bytes/names/content for retries; altered inputs
+ *       return CLIENT_MESSAGE_ID_CONFLICT. Identical retries return the current canonical message,
+ *       including later edits/deletion. New messages reuse normal app/admin SSE events and app-user
+ *       push behavior; retries do not duplicate sends/pushes. JSON send endpoints remain compatible.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: chatRoomId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             required: [payload, files]
+ *             properties:
+ *               payload: { type: string, description: JSON serialization of AdminChatMultipartPayload. }
+ *               files:
+ *                 type: array
+ *                 minItems: 1
+ *                 maxItems: 20
+ *                 items: { type: string, format: binary }
+ *     responses:
+ *       '200':
+ *         description: Saved message with canonical role, attachment URLs/names/MIME/size, reply preview, version and mutation policy.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data: { $ref: '#/components/schemas/AdminSyncChatMessage' }
+ *       '400': { description: Invalid payload, file content or count. }
+ *       '401': { description: Authentication required. }
+ *       '403': { description: Claimed role does not match the account. }
+ *       '404': { description: Room or reply target unavailable. }
+ *       '409': { description: CLIENT_MESSAGE_ID_CONFLICT. }
+ *       '413': { description: Files or payload exceed limits. }
+ *       '415': { description: multipart/form-data required. }
+ * /api/admin/chatroom/message/{chatRoomId}/attachments:
+ *   post:
+ *     tags: [Chatroom]
+ *     summary: Multipart attachment send for legacy admin/seller frontend clients
+ *     description: Same multipart payload, limits, access, canonical response and retry behavior as the admin sync attachment endpoint. Original legacy JSON routes are unchanged.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: chatRoomId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             required: [payload, files]
+ *             properties:
+ *               payload: { type: string, description: JSON serialization of AdminChatMultipartPayload. }
+ *               files:
+ *                 type: array
+ *                 minItems: 1
+ *                 maxItems: 20
+ *                 items: { type: string, format: binary }
+ *     responses:
+ *       '200':
+ *         description: success=true and data=canonical saved message.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data: { $ref: '#/components/schemas/AdminSyncChatMessage' }
+ *       '400': { description: Invalid multipart request. }
+ *       '401': { description: Authentication required. }
+ *       '403': { description: Role mismatch. }
+ *       '404': { description: Room or reply target unavailable. }
+ *       '409': { description: CLIENT_MESSAGE_ID_CONFLICT. }
+ *       '413': { description: Upload exceeds limits. }
+ *       '415': { description: multipart/form-data required. }
  */

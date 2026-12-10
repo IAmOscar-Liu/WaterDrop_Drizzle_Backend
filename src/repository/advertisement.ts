@@ -1,3 +1,4 @@
+import { MultipartRequest, claimMultipartRequest, completeMultipartRequest } from "./multipartRequest";
 import { SQL, and, count, eq, gte, inArray, lte, not, sql } from "drizzle-orm";
 import { randomUUID } from "crypto";
 
@@ -49,6 +50,7 @@ const activeVariantAvailabilityCondition = sql<boolean>`exists (
 export async function createAdvertisement(
   advertisementData: schema.NewAdvertisement,
   requesterId?: string,
+  multipartRequest?: MultipartRequest,
 ) {
   return await db.transaction(async (tx) => {
     const [product] = await tx
@@ -70,6 +72,17 @@ export async function createAdvertisement(
           "Only the product seller or a platform admin may create its advertisement.",
           403,
         );
+      }
+    }
+
+    if (multipartRequest) {
+      const replayId = await claimMultipartRequest(tx, multipartRequest);
+      if (replayId) {
+        const saved = await tx.query.advertisementTable.findFirst({ where: and(
+          eq(schema.advertisementTable.id, replayId), eq(schema.advertisementTable.productId, product.id),
+        ) });
+        if (!saved) throw new CustomError("Advertisement not found", 404);
+        return saved;
       }
     }
 
@@ -127,6 +140,7 @@ export async function createAdvertisement(
       });
     }
 
+    if (multipartRequest) await completeMultipartRequest(tx, multipartRequest, newAd.id);
     return newAd;
   });
 }

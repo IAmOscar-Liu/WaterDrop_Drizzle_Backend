@@ -8,12 +8,23 @@ import db from "../lib/initDB";
 import { CustomError } from "../lib/error";
 import { decodeChatCursor, encodeChatCursor } from "../lib/chatCursor";
 import { minimumVariantPrice } from "./utils/product";
+import { chatMessageMutationPolicy, isDeletedChatMessage, refreshChatEventPolicy } from "../lib/chatMessageState";
 
 export type ChatTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export function canonicalChatMessage<T extends schema.ChatMessage & { replyTo?: ChatReplyQuote | null }>(message: T) {
   const { senderIdentity, requestFingerprint, ...publicMessage } = message;
-  return { ...publicMessage, replyTo: message.replyTo ?? null };
+  const isDeleted = isDeletedChatMessage(message);
+  return {
+    ...publicMessage,
+    content: isDeleted ? null : message.content,
+    replyToMessageId: isDeleted ? null : message.replyToMessageId,
+    ...(isDeleted ? { attachments: [] as schema.ChatMessageAttachment[] } : {}),
+    isDeleted,
+    isEdited: message.editedAt != null,
+    ...chatMessageMutationPolicy(message.createdAt, isDeleted),
+    replyTo: isDeleted ? null : message.replyTo ?? null,
+  };
 }
 
 function getVariantDisplayName(
@@ -242,7 +253,7 @@ export async function appendChatEvent(tx: ChatTx, room: schema.ChatRoom, eventTy
   await appendAdminChatEvent(tx, room, eventType, payload);
 }
 
-export async function publishChatRoom(tx: ChatTx, roomId: string) {
+export async function publishChatRoom(tx: ChatTx, roomId: string, changedMessage?: Record<string, unknown>) {
   const [room] = await tx.update(schema.chatRoomTable).set({ version: sql`${schema.chatRoomTable.version} + 1`, updatedAt: sql`${schema.chatRoomTable.updatedAt}` })
     .where(eq(schema.chatRoomTable.id, roomId)).returning();
   await tx.update(schema.chatFeedTable).set({ listVersion: sql`${schema.chatFeedTable.listVersion} + 1` }).where(eq(schema.chatFeedTable.userId, room.userId));
@@ -253,7 +264,7 @@ export async function publishChatRoom(tx: ChatTx, roomId: string) {
   } else {
     const [summary] = await readChatSummaries(tx, room.userId, [room.id]);
     const { accessVersion, ...publicRoom } = summary;
-    await appendChatEvent(tx, room, "chatroom.updated", { room: publicRoom, listState });
+    await appendChatEvent(tx, room, "chatroom.updated", { room: publicRoom, listState, ...(changedMessage ? { changedMessage } : {}) });
   }
 }
 
@@ -261,7 +272,7 @@ export async function publishChatRead(tx: ChatTx, room: schema.ChatRoom, readerT
   for (let index = 0; index < messages.length; index += 200) {
     const batch = messages.slice(index, index + 200);
     await appendChatEvent(tx, room, "messages.read", {
-      readerType, readAt: batch[0].updatedAt.toISOString(),
+      readerType, readAt: new Date().toISOString(),
       messages: batch.map(({ id, version }) => ({ id, version, isRead: true })),
     });
   }
@@ -311,7 +322,7 @@ export async function readChatFeed(userId: string, sequence: number) {
         throw new CustomError("Room access changed; resynchronize", 410, "CHAT_STREAM_ACCESS_CHANGED");
       }
     }
-    return events;
+    return events.map((event) => ({ ...event, payload: refreshChatEventPolicy(event.payload) }));
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }
 

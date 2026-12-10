@@ -1,3 +1,4 @@
+import { accountAvatarStorage } from "../services/accountAvatar";
 import jwt from "jsonwebtoken";
 import { issueEmailVerification, consumeEmailVerification } from "../repository/accountEmailVerification";
 import "../lib/env";
@@ -26,6 +27,11 @@ async function run() {
   const mail = mock.method(recoveryMailer, "send", async (message: Parameters<typeof recoveryMailer.send>[0]) => {
     sent.push(message); return { success: true as const };
   });
+  const avatarKeys: string[] = [], removedAvatars: string[] = [];
+  const avatarUpload = mock.method(accountAvatarStorage, "upload", async ({ key }: { key: string }) => {
+    avatarKeys.push(key); return `https://storage.example.test/${key}`;
+  });
+  const avatarRemove = mock.method(accountAvatarStorage, "remove", async (key: string) => { removedAvatars.push(key); });
   const server = app.listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server.once("listening", resolve));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -57,6 +63,54 @@ async function run() {
       assert.equal((await request("/api/admin/account/verify-email", "POST", { token: issued!.token }, access)).status, 200);
     };
     await verify(fullId, fullToken);
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jGZkAAAAASUVORK5CYII=", "base64");
+    const multipart = async (path: string, method: string, payload: unknown, token?: string,
+      bytes = png, count = 1) => {
+      const body = new FormData(); body.set("payload", JSON.stringify(payload));
+      for (let i = 0; i < count; i++) body.append("files", new Blob([bytes], { type: "image/png" }), "頭像.png");
+      const res = await fetch(url + path, { method, body, headers: token ? { Authorization: `Bearer ${token}` } : {} });
+      return { status: res.status, body: await res.json() as any };
+    };
+    const avatarRegistration = await multipart("/api/admin/account/register", "POST", { ...credentials(), ...profile });
+    assert.equal(avatarRegistration.status, 200, JSON.stringify(avatarRegistration.body));
+    const registeredAvatar = avatarRegistration.body.data.user;
+    assert(registeredAvatar.avatar_url.includes(`/images/account/${registeredAvatar.id}/`));
+    assert(avatarRegistration.body.data.token);
+    assert.equal(registeredAvatar.password, undefined);
+    const avatarUpdate = await multipart("/api/admin/account/update", "PUT", { id: fullId }, fullToken);
+    assert.equal(avatarUpdate.status, 200, JSON.stringify(avatarUpdate.body));
+    assert(avatarUpdate.body.data.avatar_url.includes(`/images/account/${fullId}/`));
+    const clearAvatar = await request("/api/admin/account/update", "PUT", { id: fullId, avatarUrl: null }, fullToken);
+    assert.equal(clearAvatar.status, 200);
+    assert.equal(clearAvatar.body.data.avatar_url, null);
+    assert.equal(removedAvatars.length, 0, "Clearing the reference retains the earlier stored avatar");
+    const employeeAvatar = await multipart("/api/admin/account/sub-account", "POST", { ...credentials(), ...profile }, fullToken);
+    assert.equal(employeeAvatar.status, 200, JSON.stringify(employeeAvatar.body));
+    assert(employeeAvatar.body.data.avatar_url.includes(`/images/account/${employeeAvatar.body.data.id}/`));
+    const uploadedBeforeDenial = avatarKeys.length;
+    assert.equal((await multipart("/api/admin/account/update", "PUT", { id: registeredAvatar.id }, fullToken)).status, 403);
+    assert.equal((await multipart("/api/admin/account/update", "PUT", { id: fullId, role: "employee" }, fullToken)).status, 403);
+    assert.equal((await multipart("/api/admin/account/update", "PUT", { id: fullId, avatarUrl: null }, fullToken)).status, 400);
+    assert.equal((await multipart("/api/admin/account/update", "PUT", { id: fullId }, fullToken, Buffer.from("fake image"))).status, 400);
+    assert.equal((await multipart("/api/admin/account/update", "PUT", { id: fullId }, fullToken, png, 2)).status, 400);
+    assert.equal((await multipart("/api/admin/account/update", "PUT", { id: fullId }, fullToken, png, 0)).status, 400);
+    assert.equal((await multipart("/api/admin/account/update", "PUT", { id: fullId, path: "account/elsewhere" }, fullToken)).status, 400);
+    assert.equal((await multipart("/api/admin/account/update", "PUT", { id: fullId }, fullToken,
+      Buffer.alloc(10 * 1024 * 1024 + 1))).status, 413);
+    assert.equal((await multipart("/api/admin/account/update", "PUT", { id: fullId, address: "a".repeat(65536) }, fullToken)).status, 413);
+    assert.equal(avatarKeys.length, uploadedBeforeDenial);
+    const duplicateAvatar = await multipart("/api/admin/account/register", "POST", { ...old, ...profile });
+    assert.equal(duplicateAvatar.status, 409);
+    assert.equal(removedAvatars.length, 1);
+    for (const type of ["image", "video", "document"]) {
+      const res = await fetch(`${url}/api/admin/file/${type}/upload`, { method: "POST", headers: { Authorization: `Bearer ${fullToken}` } });
+      assert.equal(res.status, 404);
+      assert.equal((swaggerSpec as any).paths[`/api/admin/file/${type}/upload`], undefined);
+    }
+    for (const [path, method] of [["register", "post"], ["sub-account", "post"], ["update", "put"]]) {
+      assert((swaggerSpec as any).paths[`/api/admin/account/${path}`][method].requestBody.content["multipart/form-data"]);
+    }
+
     const input = credentials();
     const partial = await register({ ...input, name: "Only name" });
     assert.equal(partial.status, 400);
@@ -247,6 +301,8 @@ async function run() {
     assert.deepEqual(spec.paths["/api/admin/account/register"].post.requestBody.content["application/json"].schema.required, ["email", "password"]);
     console.log("Account onboarding/recovery integration tests passed.");
   } finally {
+    avatarUpload.mock.restore();
+    avatarRemove.mock.restore();
     mail.mock.restore();
     server.closeAllConnections(); server.close();
     await client.end();
