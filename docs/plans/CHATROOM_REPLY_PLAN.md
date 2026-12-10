@@ -1,7 +1,7 @@
 # Chatroom message replies
 
 Date: 2026-12-02
-Status: Backend and Flutter implemented locally. Local migration `0129_brainy_talos.sql` is applied; no dev/stg migration or deployment was performed. Seller web integration is documented in `docs/api/FE-confirmation/FE_API_IMPLEMENTATION_REFERENCE.md`; its UI was not changed. Copy remains available alongside Reply in Flutter.
+Status: Backend merged locally into `development` on 2026-12-10; dev schema is current through `0078_ordinary_quicksilver.sql` (replies were added by `0077_eager_slyde.sql`). Local migration `0129_brainy_talos.sql` is applied. Flutter changes remain in its separate project. No staging migration or remote deployment was performed during this merge. Seller web integration is documented in `docs/api/FE-confirmation/FE_API_IMPLEMENTATION_REFERENCE.md`; its UI was not changed. Copy remains available alongside Reply in Flutter.
 
 ## Implemented behavior
 

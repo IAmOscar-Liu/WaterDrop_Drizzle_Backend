@@ -31,8 +31,9 @@
 
 ### 6. Chat message edit/delete timestamps (2026-12-10)
 
-- Development migration: `drizzle/dev/0078_ordinary_quicksilver.sql`; adds nullable `chat_messages.edited_at` and `deleted_at` only. Local equivalent is `0130_nosy_mercury.sql`.
+- Applied and verified on development on 2026-12-10: `drizzle/dev/0078_ordinary_quicksilver.sql`; adds nullable `chat_messages.edited_at` and `deleted_at` only. Local equivalent is `0130_nosy_mercury.sql`.
 - The development snapshot was generated from a temporary schema copy retaining the legacy nullable `users.terms_accepted_at`, following the existing expand-only consent rollout. No generated snapshots were hand-edited. The compatibility column must not be dropped until the older backend is retired.
 - Pre-migration dev audit: 161 messages, zero legacy deleted-message markers (null content with no attachments). No message backfill is required. Do not infer edits/deletions from `updated_at`, which can also reflect read receipts.
 - Set `CHAT_MESSAGE_MUTATION_WINDOW_MINUTES=15` in the public template and existing private environment files. The deadline uses the original message `createdAt`; a running server must restart to pick up its environment file.
 - Existing files and public R2 access require no migration or relocation. Standalone admin upload routes are removed; deploy the corresponding FE multipart changes together with the backend.
+- Post-migration verification: migration ledger hash matches the generated SQL; both new columns are nullable timezone-aware timestamps; all 161 messages remain, and 14 legacy consent timestamps are preserved. No dev backfill was run. Full backend and multipart workflow tests passed. The merge is local; pushing/restarting the remote server is a separate deployment step.
