@@ -169,6 +169,13 @@
       "when": 1795529897743,
       "tag": "0023_fuzzy_doctor_faustus",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796912639553,
+      "tag": "0024_dizzy_sage",
+      "breakpoints": true
     }
   ]
 }

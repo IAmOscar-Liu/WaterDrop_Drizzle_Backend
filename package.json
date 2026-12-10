@@ -95,7 +95,6 @@
     "test:user-consent": "NODE_ENV=test tsx src/tests/runTestSuite.ts user-consent",
     "_test:user-consent": "NODE_ENV=test NO_CRON=true tsx src/tests/userConsent.integration.ts",
     "consent:bootstrap": "tsx src/scripts/bootstrapUserConsent.ts",
-    "consent:initialize-development": "tsx src/scripts/initializeDevelopmentConsent.ts",
     "test:document-upload": "tsx src/tests/documentUpload.test.ts",
     "test:chat-message-state": "tsx src/tests/chatMessageState.test.ts",
     "test:chat-multipart": "tsx src/tests/chatMultipart.test.ts",

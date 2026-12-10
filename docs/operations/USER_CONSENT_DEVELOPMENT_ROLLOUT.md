@@ -16,7 +16,7 @@ See [verification receipt](USER_CONSENT_DEVELOPMENT_ROLLOUT_2026-12-02.json).
 ## Initialization command
 
 ```bash
-npm run consent:initialize-development -- \
+npx tsx src/scripts/initializeDevelopmentConsent.ts \
   --version-id=a70ad93b-3668-4803-908f-a7087323e9c9 \
   --enable-enforcement
 ```
